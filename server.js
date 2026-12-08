@@ -229,14 +229,14 @@ function mockUser() {
   return { user: { uniqueId: name, nickname: name, profilePictureUrl: avatar } };
 }
 function startMock() {
-  console.log(`[mock] Simulating TikTok events (rate x${MOCK_RATE}). Use --rate=2 for busier chat.`);
+  console.log(`[mock] Simulating TikTok events (rate x${MOCK_RATE}). Calm pace by default; use --rate=2 for a busier chat.`);
   const every = (ms, fn) => setInterval(fn, ms / MOCK_RATE);
-  every(1800, () => Math.random() < 0.8 && onChat({ ...mockUser(), comment: pick(MOCK_CMDS) }));
-  every(700, () => Math.random() < 0.6 && onLike({ ...mockUser(), likeCount: 1 + Math.floor(Math.random() * 15) }));
-  every(14000, () => onGift({ ...mockUser(), giftDetails: { giftName: 'Rose', diamondCount: 1, giftType: 1 }, repeatEnd: 1, repeatCount: 1 + Math.floor(Math.random() * 3) }));
-  every(50000, () => onGift({ ...mockUser(), giftDetails: { giftName: pick(['Doughnut', 'Sunglasses']), diamondCount: 30, giftType: 2 }, repeatCount: 1 }));
-  every(130000, () => onGift({ ...mockUser(), giftDetails: { giftName: pick(['Galaxy', 'Lion']), diamondCount: 1000, giftType: 2 }, repeatCount: 1 }));
-  every(25000, () => onFollow(mockUser()));
+  every(6000, () => Math.random() < 0.8 && onChat({ ...mockUser(), comment: pick(MOCK_CMDS) }));
+  every(2500, () => Math.random() < 0.6 && onLike({ ...mockUser(), likeCount: 1 + Math.floor(Math.random() * 10) }));
+  every(45000, () => onGift({ ...mockUser(), giftDetails: { giftName: 'Rose', diamondCount: 1, giftType: 1 }, repeatEnd: 1, repeatCount: 1 + Math.floor(Math.random() * 3) }));
+  every(150000, () => onGift({ ...mockUser(), giftDetails: { giftName: pick(['Doughnut', 'Sunglasses']), diamondCount: 30, giftType: 2 }, repeatCount: 1 }));
+  every(400000, () => onGift({ ...mockUser(), giftDetails: { giftName: pick(['Galaxy', 'Lion']), diamondCount: 1000, giftType: 2 }, repeatCount: 1 }));
+  every(70000, () => onFollow(mockUser()));
 }
 
 console.log(`[mode] ${MODE === 'live' ? `LIVE TikTok → @${username}` : 'MOCK simulation'}`);

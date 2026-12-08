@@ -13,7 +13,7 @@ public/host.png    (optional) your avatar for the driver seat
 
 ## Game design
 
-### Seats (16 passengers + driver + Weyala)
+### Seats (16 passengers + driver + Redat)
 | Slot | Count | Fare mult | Notes |
 |---|---|---|---|
 | Driver (ሹፌር) | 1 | n/a | Top-left. Shows `public/host.png` if it exists |
@@ -21,13 +21,13 @@ public/host.png    (optional) your avatar for the driver seat
 | Battery box (pillow seat) | 1 | **1.3x** | Bounces ("BOING!") on every pothole or speed bump |
 | Middle rows | 6 + 3 Terf | 1x | 2 standard seats + 1 fold-down **ትርፍ Terf** jump seat per row |
 | Back bench | 3 + 1 Terf | 1x | When the Terf rider squeezes in, the bench re-spaces from 3 to 4 |
-| **ወያላ Weyala** | 1 | **10% cut** | Hangs out of the sliding door, earns 10% of every fare and shouts the stops |
+| **ረዳት Redat** | 1 | **10% cut** | Hangs out of the sliding door, earns 10% of every fare and shouts the stops |
 
 Seats fill in this order for comment riders: standard seats → battery box → front VIP → Terf. Terf is the overload, so it fills last.
 
 ### Economy
 - A rider pays the fare when they board and again at every stop: `10 ETB × seat mult × (hype or turbo) × contract`.
-- Riding to the stop you picked pays a **destination bonus** (`ወራጅ!`). The route runs back and forth Bole ↔ Megenagna ↔ Gibi ↔ Piassa, about 22 s per leg at base speed.
+- Riding to the stop you picked pays a **destination bonus** (`ወራጅ!`). The route runs back and forth Bole ↔ Megenagna ↔ Gibi ↔ Piassa, about 40 s per leg at base speed, with a 6 s pause at each stop.
 - Gifts give 5 points per diamond. A follow gives 50. Every 10 likes give 1.
 - The leaderboard shows the top riders by ETB. Scores are saved to localStorage, so an OBS refresh doesn't wipe them.
 
@@ -35,19 +35,28 @@ Seats fill in this order for comment riders: standard seats → battery box → 
 | Viewer action | Effect |
 |---|---|
 | `!taxi` `!bole` `!piassa` `!megenagna` `!gibi` (or ታክሲ ቦሌ ፒያሳ መገናኛ ግቢ) | The viewer waits in the roadside queue (waving 👋), then boards. Commenting again while seated changes the destination |
-| **Likes** | Fill the **Weyala Hype** meter: up to 2x speed and 1.5x fare. When it's full you get **⚡ TURBO** for 10 s (2.5x speed, 2x fare, speed lines) |
+| **Likes** | Fill the **Redat Hype** meter: up to 1.5x speed and 1.5x fare. When it's full (about 200 likes) you get **⚡ TURBO** for 15 s (1.8x speed, 2x fare, speed lines) |
 | **Follow** | Skips to the front of the queue (⭐) and +50 |
 | **Small gift** (Rose…) | **Terf squeeze / seat steal**. The gifter boards immediately. If the bus is full, a random unlocked non-gifter (Terf riders first) is **BUMPED** to the roadside. The gifter's seat is **🔒 locked**. If they were already seated, they get locked and upgraded to VIP |
-| **Medium gift** (Doughnut, Sunglasses…) | **🚨 Trafik checkpoint**. An officer approaches over 12 s. With Terf riders on board you get **"HIDE THE TERF!"**: chat must send `40 + 25×Terf` likes, or hit Turbo, to escape. **Caught** means each Terf rider pays a 25 ETB fine (the fine goes to the gifter), the Terf riders are kicked to the back of the queue, and Terf boarding is blocked for 10 s. With no Terf on board it's a clean inspection and everyone gets +5 |
-| **Large gift** (Galaxy, Lion…) | **👑 ኮንትራት Full Contract**. For 45 s (+30 s per extra gift, max 120 s) the minibus turns gold, fares are 3x, speed is 1.4x, potholes are cleared and the Trafik waves you through. The gifter is crowned Weyala |
-| **Weyala** | The first gifter takes the door. Anyone whose session gift total passes the current Weyala's takes it over. *Hand Hearts / Perfume / Hat and Mustache* (or a Large gift) claim it outright. The old Weyala goes back to being a passenger at the front of the queue |
+| **Medium gift** (Doughnut, Sunglasses…) | **🚨 Trafik checkpoint** (21 s). A big-bellied traffic officer in a light blue uniform and traffic cap walks up in front of the taxi. The taxi brakes to a stop and he chats with the driver in speech bubbles ("መንጃ ፈቃድ? License, please!"). With Terf riders on board you get **"HIDE THE TERF!"**: chat must send `40 + 25×Terf` likes before time runs out to escape. Turbo always escapes. **Escaping** makes the taxi zoom off and **the officer falls over** (💫 ውይ!). **Caught** means each Terf rider pays a 25 ETB fine (the fine goes to the gifter), the Terf riders are kicked to the back of the queue, and Terf boarding is blocked for 10 s. With no Terf on board it's a clean inspection and everyone gets +5. In both cases the officer steps aside to the oncoming lane |
+| **Large gift** (Galaxy, Lion…) | **👑 ኮንትራት Full Contract**. For 60 s (+30 s per extra gift, max 150 s) the minibus turns gold, fares are 3x, speed is 1.25x, potholes are cleared and the Trafik waves you through. The gifter is crowned Redat |
+| **Redat** | The first gifter takes the door. Anyone whose session gift total passes the current Redat's takes it over. *Hand Hearts / Perfume / Hat and Mustache* (or a Large gift) claim it outright. The old Redat goes back to being a passenger at the front of the queue |
+
+### Pace (slow on purpose)
+The game is tuned so viewers can follow every event, in live mode and in mock mode alike:
+- Riders board one at a time, every 1.2 s.
+- Gifts and follows are played **one at a time**, with a 2–5 s gap depending on gift size, so a burst of gifts becomes a readable sequence.
+- Banners stay up 1.5x longer, and floating text lasts 2.2 s.
+- Potholes and speed bumps come every 25–40 s. They appear on the open road ahead of the taxi with a "⚠ ጉድጓድ! Pothole ahead!" warning, and the driver brakes so you can watch them coming. Worn potholes also line the oncoming lane.
+- The mock server sends a comment about every 6 s, likes every 2.5 s, a Rose every 45 s, a medium gift every 2.5 min and a large gift every ~7 min. Use `--rate=2` for a busier test.
+
+All of these are in `CONFIG` at the top of `public/game.js`.
 
 Gift tiers are decided in `server.js` (`giftTier`): known gift names first, then diamonds per gift (<20 small, 20–499 medium, ≥500 large).
-All the balance values are in `CONFIG` at the top of `public/game.js`.
 
 ### Anti-spam / performance
 - The server only forwards chat lines that are game commands. It applies a 3 s per-user cooldown and batches likes every 300 ms.
-- The client adds an 8 s per-user command cooldown, a 40-person queue cap, at most 10 events per frame, and burst collapsing (it drops old chats and keeps every gift and follow).
+- The client adds a 15 s per-user command cooldown, a 40-person queue cap, at most 10 events per frame, and burst collapsing (it drops old chats and keeps every gift and follow).
 - Avatars are drawn once into 128 px circular canvas textures. There are no per-frame masks, unused textures are pruned, and TikTok CDN images go through `/avatar` so the WebGL canvas is never tainted. If an image fails to load, the avatar falls back to colored initials.
 - There are no shaders or post-FX. Particles are capped and the HUD refreshes at 10 Hz. Use `?fps=30` to lower the load further on the 2015 MacBook Pro.
 
@@ -78,12 +87,12 @@ In live mode the bridge retries automatically (10 s → 2 min backoff) if you're
 | `1` | one `!taxi`-style comment | `6` | Lion (Full Contract) |
 | `2` | 6-comment burst | `7` | follow |
 | `3` | 50-like burst | `8` | fill the bus + queue (22 riders → Terf overload) |
-| `4` | Rose (Terf squeeze / steal) | `9` | Hand Hearts (claim Weyala) |
+| `4` | Rose (Terf squeeze / steal) | `9` | Hand Hearts (claim Redat) |
 | `5` | Doughnut (Trafik checkpoint) | `0` | speed bump |
 | `D` or `` ` `` | toggle debug overlay (FPS, renderer, WS, queue, log, click buttons) | `M` | mute |
 | `Shift+R` | reset scores | | |
 
-Try this to test the Trafik minigame: press `8`, then `5`. Do nothing and you get **CAUGHT**. Press `3` three times instead and you **ESCAPE**.
+Try this to test the Trafik minigame: press `8`, then `5`. Do nothing and you get **CAUGHT**. Press `3` four times during the officer's chat instead and you **ESCAPE**. Riders board slowly now, so wait about 30 s after `8` for the Terf seats to fill.
 
 URL options: `?debug=1`, `?fps=30`, `?canvas=1` (force the Canvas renderer), `?mute=1`, `?ws=ws://host:8080`.
 
