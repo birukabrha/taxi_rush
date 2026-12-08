@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Addis Taxi Rush · ታክሲ</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;700&family=Noto+Sans+Ethiopic:wght@600;800&display=swap" rel="stylesheet">
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #0b1220; overflow: hidden; }
+    #game { position: absolute; inset: 0; }
+    #game canvas { display: block; }
+    #debug {
+      position: fixed; top: 8px; right: 8px; width: 330px; max-height: calc(100% - 16px); overflow: auto;
+      background: rgba(5, 10, 20, .88); color: #cfe3ff; font: 12px/1.45 Menlo, monospace;
+      border: 1px solid #2b5cab; border-radius: 10px; padding: 10px 12px; z-index: 10; display: none;
+    }
+    #debug.on { display: block; }
+    #debug h3 { margin: 0 0 6px; font-size: 13px; color: #ffd54f; }
+    #debug .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 8px 0; }
+    #debug button {
+      background: #1b3a6b; color: #fff; border: 1px solid #3d6fc4; border-radius: 6px;
+      padding: 5px 4px; font: 11px Menlo, monospace; cursor: pointer; text-align: left;
+    }
+    #debug button:hover { background: #2b5cab; }
+    #debug pre { margin: 6px 0 0; white-space: pre-wrap; color: #9fb7da; max-height: 220px; overflow: auto; }
+    #debug .ok { color: #7cff9b; } #debug .bad { color: #ff7b7b; }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/phaser@3.90.0/dist/phaser.min.js"></script>
+</head>
+<body>
+  <div id="game"></div>
+
+  <div id="debug">
+    <h3>🚐 Taxi Rush — Debug (D / ` to hide)</h3>
+    <div id="dbg-stats">…</div>
+    <div class="grid">
+      <button data-sim="1">1 · !taxi comment</button>
+      <button data-sim="2">2 · 6-comment burst</button>
+      <button data-sim="3">3 · 50 likes</button>
+      <button data-sim="4">4 · Rose (Terf squeeze)</button>
+      <button data-sim="5">5 · Doughnut (Trafik)</button>
+      <button data-sim="6">6 · Lion (Contract)</button>
+      <button data-sim="7">7 · Follow</button>
+      <button data-sim="8">8 · Fill bus + queue</button>
+      <button data-sim="9">9 · Weyala gift</button>
+      <button data-sim="0">0 · Speed bump</button>
+      <button data-sim="m">M · Mute / unmute</button>
+      <button data-sim="R">Shift+R · Reset scores</button>
+    </div>
+    <pre id="dbg-log"></pre>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>

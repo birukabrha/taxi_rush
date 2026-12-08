@@ -1,0 +1,100 @@
+# 🚐 Addis Taxi Rush · ታክሲ
+
+A 9:16 (1080×1920) TikTok LIVE interactive game. Viewers ride an Addis Ababa blue-and-white minibus taxi.
+Built with Phaser 3 for the browser and a Node bridge (`express` + `ws` + `tiktok-live-connector` v2.5).
+Every graphic and sound is generated in code, so there are no asset files to manage.
+
+```
+server.js          TikTok bridge (live or mock) · static server :3000 · WebSocket :8080 · avatar proxy
+public/index.html  Page shell + debug overlay
+public/game.js     The whole game (Phaser scene, Web Audio synth, simulator)
+public/host.png    (optional) your avatar for the driver seat
+```
+
+## Game design
+
+### Seats (16 passengers + driver + Weyala)
+| Slot | Count | Fare mult | Notes |
+|---|---|---|---|
+| Driver (ሹፌር) | 1 | n/a | Top-left. Shows `public/host.png` if it exists |
+| Front VIP | 2 | **1.5x** | Gifters are seated here first |
+| Battery box (pillow seat) | 1 | **1.3x** | Bounces ("BOING!") on every pothole or speed bump |
+| Middle rows | 6 + 3 Terf | 1x | 2 standard seats + 1 fold-down **ትርፍ Terf** jump seat per row |
+| Back bench | 3 + 1 Terf | 1x | When the Terf rider squeezes in, the bench re-spaces from 3 to 4 |
+| **ወያላ Weyala** | 1 | **10% cut** | Hangs out of the sliding door, earns 10% of every fare and shouts the stops |
+
+Seats fill in this order for comment riders: standard seats → battery box → front VIP → Terf. Terf is the overload, so it fills last.
+
+### Economy
+- A rider pays the fare when they board and again at every stop: `10 ETB × seat mult × (hype or turbo) × contract`.
+- Riding to the stop you picked pays a **destination bonus** (`ወራጅ!`). The route runs back and forth Bole ↔ Megenagna ↔ Gibi ↔ Piassa, about 22 s per leg at base speed.
+- Gifts give 5 points per diamond. A follow gives 50. Every 10 likes give 1.
+- The leaderboard shows the top riders by ETB. Scores are saved to localStorage, so an OBS refresh doesn't wipe them.
+
+### Interactions
+| Viewer action | Effect |
+|---|---|
+| `!taxi` `!bole` `!piassa` `!megenagna` `!gibi` (or ታክሲ ቦሌ ፒያሳ መገናኛ ግቢ) | The viewer waits in the roadside queue (waving 👋), then boards. Commenting again while seated changes the destination |
+| **Likes** | Fill the **Weyala Hype** meter: up to 2x speed and 1.5x fare. When it's full you get **⚡ TURBO** for 10 s (2.5x speed, 2x fare, speed lines) |
+| **Follow** | Skips to the front of the queue (⭐) and +50 |
+| **Small gift** (Rose…) | **Terf squeeze / seat steal**. The gifter boards immediately. If the bus is full, a random unlocked non-gifter (Terf riders first) is **BUMPED** to the roadside. The gifter's seat is **🔒 locked**. If they were already seated, they get locked and upgraded to VIP |
+| **Medium gift** (Doughnut, Sunglasses…) | **🚨 Trafik checkpoint**. An officer approaches over 12 s. With Terf riders on board you get **"HIDE THE TERF!"**: chat must send `40 + 25×Terf` likes, or hit Turbo, to escape. **Caught** means each Terf rider pays a 25 ETB fine (the fine goes to the gifter), the Terf riders are kicked to the back of the queue, and Terf boarding is blocked for 10 s. With no Terf on board it's a clean inspection and everyone gets +5 |
+| **Large gift** (Galaxy, Lion…) | **👑 ኮንትራት Full Contract**. For 45 s (+30 s per extra gift, max 120 s) the minibus turns gold, fares are 3x, speed is 1.4x, potholes are cleared and the Trafik waves you through. The gifter is crowned Weyala |
+| **Weyala** | The first gifter takes the door. Anyone whose session gift total passes the current Weyala's takes it over. *Hand Hearts / Perfume / Hat and Mustache* (or a Large gift) claim it outright. The old Weyala goes back to being a passenger at the front of the queue |
+
+Gift tiers are decided in `server.js` (`giftTier`): known gift names first, then diamonds per gift (<20 small, 20–499 medium, ≥500 large).
+All the balance values are in `CONFIG` at the top of `public/game.js`.
+
+### Anti-spam / performance
+- The server only forwards chat lines that are game commands. It applies a 3 s per-user cooldown and batches likes every 300 ms.
+- The client adds an 8 s per-user command cooldown, a 40-person queue cap, at most 10 events per frame, and burst collapsing (it drops old chats and keeps every gift and follow).
+- Avatars are drawn once into 128 px circular canvas textures. There are no per-frame masks, unused textures are pruned, and TikTok CDN images go through `/avatar` so the WebGL canvas is never tainted. If an image fails to load, the avatar falls back to colored initials.
+- There are no shaders or post-FX. Particles are capped and the HUD refreshes at 10 Hz. Use `?fps=30` to lower the load further on the 2015 MacBook Pro.
+
+## Setup
+
+Requires **Node 20+** (tiktok-live-connector v2 is ESM-only).
+
+```bash
+cd taxi_rush
+npm install                 # express, ws, tiktok-live-connector (already in package.json)
+# fresh project from scratch would be:
+#   npm init -y && npm pkg set type=module && npm install express ws tiktok-live-connector@^2.5.0
+```
+
+### Run
+```bash
+npm run mock                         # Mock simulation mode (fake chat/likes/gifts with sample avatars)
+node server.js --mock --rate=3       # busier mock stream
+npm run live -- @your_tiktok_name    # Live TikTok mode (you must be LIVE)
+SIGN_API_KEY=xxxx node server.js @your_tiktok_name   # optional Euler Stream key (higher rate limits)
+```
+Open **http://localhost:3000**. The top-left dot shows the bridge state: yellow = mock, green = live, red = error.
+In live mode the bridge retries automatically (10 s → 2 min backoff) if you're not live yet or the connection drops.
+
+### Keyboard simulator (works with or without the server)
+| Key | Simulates | Key | Simulates |
+|---|---|---|---|
+| `1` | one `!taxi`-style comment | `6` | Lion (Full Contract) |
+| `2` | 6-comment burst | `7` | follow |
+| `3` | 50-like burst | `8` | fill the bus + queue (22 riders → Terf overload) |
+| `4` | Rose (Terf squeeze / steal) | `9` | Hand Hearts (claim Weyala) |
+| `5` | Doughnut (Trafik checkpoint) | `0` | speed bump |
+| `D` or `` ` `` | toggle debug overlay (FPS, renderer, WS, queue, log, click buttons) | `M` | mute |
+| `Shift+R` | reset scores | | |
+
+Try this to test the Trafik minigame: press `8`, then `5`. Do nothing and you get **CAUGHT**. Press `3` three times instead and you **ESCAPE**.
+
+URL options: `?debug=1`, `?fps=30`, `?canvas=1` (force the Canvas renderer), `?mute=1`, `?ws=ws://host:8080`.
+
+## OBS (macOS)
+1. Start the server (`npm run live -- @you` or `npm run mock`).
+2. OBS → **Sources → + → Browser**.
+   - URL: `http://localhost:3000` (add `?fps=30` if the MacBook runs hot)
+   - Width **1080**, Height **1920**
+   - ✅ *Control audio via OBS* (so the horn, engine and coin sounds go into your mix)
+   - ✅ *Shutdown source when not visible* is optional. Leave *Refresh browser when scene becomes active* off, so scores and riders stay put
+3. Set your canvas to 1080×1920 (Settings → Video), or put the source in a vertical scene for TikTok LIVE Studio or RTMP.
+4. To use the hotkeys inside OBS, right-click the source → **Interact**, then press `1`–`9` or `D`.
+
+On older Intel Macs, set OBS's own canvas FPS to 30 and use `?fps=30` to match. This roughly halves GPU and CPU load. If Iris graphics glitch under OCLP, try `?canvas=1`.
