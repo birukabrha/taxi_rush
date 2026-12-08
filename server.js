@@ -30,12 +30,14 @@ const MOCK_RATE = Number((args.find(a => a.startsWith('--rate=')) || '').split('
 // ------------------------------------------------------------ Tuning -------
 const CHAT_COOLDOWN_MS = 3000;          // server-side per-user command cooldown (client adds its own)
 const LIKE_FLUSH_MS = 300;              // likes are aggregated before being pushed
-const COMMAND_RE = /^\s*(!\s*(taxi|bole|piassa|piazza|megenagna|gibi)\b|ታክሲ|ቦሌ|ፒያሳ|መገናኛ|ግቢ)/i;
+// Any "!word" (e.g. !taxi, !bole, !stadium, !piyassa) or an Amharic stop name; the game parses which stop.
+const COMMAND_RE = /^\s*!\s*\S|ታክሲ|ቦሌ|ዓለም|አለም|ጃፓን|ሩዋንዳ|ወሎ|ሜተሚያ|መተማ|ሜጋ|ሸዋ|ደምበል|ፍላሚንጎ|እስጢፋኖስ|ስታዲየም|ስቴዲየም|አምባሳደር|ፖስታ|ቴዎድሮስ|ኤሊያና|ፒያሳ/i;
 
 // ------------------------------------------------------ Static server ------
 const app = express();
 app.disable('x-powered-by');
 app.use(express.static(path.join(__dirname, 'public'), { maxAge: 0 }));
+// (Phaser lives in public/vendor/phaser.min.js, so the stream never depends on the CDN.)
 
 // Avatar proxy: TikTok CDN images lack CORS headers, which would taint the
 // canvas. Proxying through localhost makes them same-origin. Small LRU cache.
@@ -220,7 +222,7 @@ async function startLive() {
 const MOCK_NAMES = ['abebe_b', 'selam.t', 'kidus_k', 'hanna_addis', 'dawit_d', 'meron.m', 'yonas_y', 'tigist_t',
   'biniam_b', 'liya.l', 'nahom_n', 'saba.s', 'eyob_e', 'ruth.r', 'henok_h', 'mahi_m', 'fikru_f', 'betty.b',
   'samri_s', 'tsion_t', 'robel_r', 'helen_h', 'yared_y', 'mimi_m', 'abel_a', 'kalkidan_k'];
-const MOCK_CMDS = ['!taxi', '!bole', '!piassa', '!megenagna', '!gibi', '!taxi', 'ታክሲ'];
+const MOCK_CMDS = ['!taxi', '!taxi', '!bole', '!japan', '!mega', '!stadium', '!flamingo', '!posta bet', '!piyassa', 'ታክሲ', 'ፒያሳ'];
 const pick = a => a[Math.floor(Math.random() * a.length)];
 function mockUser() {
   const name = pick(MOCK_NAMES);

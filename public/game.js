@@ -27,7 +27,6 @@
     baseSpeed: 150,            // road scroll px/s
     legSeconds: 40,            // seconds per stop-to-stop leg at base speed
     stopSeconds: 6,
-    maxLegs: 6,                // safety: riders leave after this many stops
     trafikApproachSeconds: 7,  // officer walks up while the taxi brakes
     trafikSeconds: 21,         // total checkpoint time (approach + talk with the driver)
     trafikBaseLikes: 40, trafikLikesPerTerf: 25, trafikFinePerTerf: 25,
@@ -44,13 +43,35 @@
   };
 
   const FONT = '"Fredoka", "Noto Sans Ethiopic", Kefa, "Arial Rounded MT Bold", Arial, sans-serif';
+  // The real Bole → Piyassa line, in order. `short` is the label on a rider's destination chip,
+  // `alias` lists what viewers can type after "!" (spaces/dots ignored) or in Amharic.
   const STOPS = [
-    { id: 'bole', en: 'Bole', am: 'ቦሌ', color: 0x42a5f5 },
-    { id: 'megenagna', en: 'Megenagna', am: 'መገናኛ', color: 0x66bb6a },
-    { id: 'gibi', en: 'Gibi', am: 'ግቢ', color: 0xffa726 },
-    { id: 'piassa', en: 'Piassa', am: 'ፒያሳ', color: 0xef5350 },
+    { en: 'Bole', am: 'ቦሌ', short: 'ቦሌ', alias: ['bole', 'ቦሌ'] },
+    { en: 'Alem Cinema', am: 'ዓለም ሲኒማ', short: 'ዓለም', alias: ['alemcinema', 'alem', 'cinema', 'ዓለም', 'አለም'] },
+    { en: 'Japan', am: 'ጃፓን', short: 'ጃፓን', alias: ['japan', 'ጃፓን'] },
+    { en: 'Rwanda', am: 'ሩዋንዳ', short: 'ሩዋንዳ', alias: ['rwanda', 'ruanda', 'ሩዋንዳ'] },
+    { en: 'Wello Sefer', am: 'ወሎ ሰፈር', short: 'ወሎ ሰፈር', alias: ['wellosefer', 'wollosefer', 'wello', 'wollo', 'ወሎ'] },
+    { en: 'Metemia', am: 'ሜተሚያ', short: 'ሜተሚያ', alias: ['metemia', 'metema', 'ሜተሚያ', 'መተማ'] },
+    { en: 'Mega', am: 'ሜጋ', short: 'ሜጋ', alias: ['mega', 'ሜጋ'] },
+    { en: 'Shoa Dabo', am: 'ሸዋ ዳቦ', short: 'ሸዋ ዳቦ', alias: ['shoadabo', 'shoa', 'shewa', 'ሸዋ'] },
+    { en: 'Demble', am: 'ደምበል', short: 'ደምበል', alias: ['demble', 'dembel', 'ደምበል'] },
+    { en: 'Flamingo', am: 'ፍላሚንጎ', short: 'ፍላሚንጎ', alias: ['flamingo', 'ፍላሚንጎ'] },
+    { en: 'Estifanos Chaf', am: 'እስጢፋኖስ ጫፍ', short: 'እስጢፋኖስ', alias: ['estifanoschaf', 'estifanos', 'stefanos', 'እስጢፋኖስ'] },
+    { en: 'Stadium', am: 'ስታዲየም', short: 'ስታዲየም', alias: ['stadium', 'ስታዲየም', 'ስቴዲየም'] },
+    { en: 'Ambassador', am: 'አምባሳደር', short: 'አምባሳደር', alias: ['ambassador', 'ambasador', 'አምባሳደር'] },
+    { en: 'Posta Bet', am: 'ፖስታ ቤት', short: 'ፖስታ ቤት', alias: ['postabet', 'posta', 'ፖስታ'] },
+    { en: 'Tedros Adebabay', am: 'ቴዎድሮስ አደባባይ', short: 'ቴዎድሮስ', alias: ['tedrosadebabay', 'tedros', 'tewodros', 'ቴዎድሮስ'] },
+    { en: 'Eliana', am: 'ኤሊያና', short: 'ኤሊያና', alias: ['eliana', 'ኤሊያና'] },
+    { en: 'Piyassa', am: 'ፒያሳ', short: 'ፒያሳ', alias: ['piyassa', 'piassa', 'piazza', 'piasa', 'ፒያሳ'] },
   ];
-  const CALLOUTS = ['መገናኛ! Megenagna!', 'ቦሌ! Bole!', 'ፒያሳ! Piassa!', 'ወረዳ! Wereda!', 'ግቢ! Gibi!',
+  // each stop gets its own color along the route (blue at Bole → red at Piyassa)
+  STOPS.forEach((st, i) => {
+    const h = 210 - (i / (STOPS.length - 1)) * 210, sat = 0.65, l = 0.6, a = sat * Math.min(l, 1 - l); // HSL → RGB
+    const f = n => { const k = (n + h / 30) % 12; return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); };
+    st.color = (f(0) << 16) | (f(8) << 8) | f(4);
+  });
+  const ROUTE_TEXT = 'ROUTE ▸  ' + STOPS.map(st => `${st.en} ${st.am}`).join('  ·  ') + '        ';
+  const CALLOUTS = ['ቦሌ! Bole!', 'ፒያሳ! Piyassa!', 'ፒያሳ ፒያሳ ፒያሳ!', 'ወረዳ! Wereda!',
     'ጠጋ በሉ! Squeeze in!', 'ወራጅ አለ? Anyone off?', 'ሂሳብ! Fare please!'];
 
   // Minibus geometry (bus-relative coordinates, front of the bus is up)
@@ -184,7 +205,7 @@
       ws.onopen = () => { delay = 1000; onState('open'); };
       ws.onmessage = e => { try { onMsg(JSON.parse(e.data)); } catch { /* ignore bad frames */ } };
       ws.onclose = () => { onState('closed'); setTimeout(open, delay); delay = Math.min(delay * 2, 15000); };
-      ws.onerror = () => {};
+      ws.onerror = () => { };
     };
     open();
   }
@@ -299,7 +320,7 @@
         g.fillStyle(0x3e2723).fillRoundedRect(42, 204, 106, 14, 6);                        // belt (losing the fight)
         g.fillStyle(0xffd54f).fillRect(86, 202, 18, 18);                                   // buckle
         g.lineStyle(3, 0x4fc3f7).lineBetween(95, 96, 95, 200);                             // shirt placket
-        g.fillStyle(0xffffff); [110, 134, 158, 182].forEach(y => g.fillCircle(95 + (y - 146) * 0.03, y, 4.5)); // straining buttons
+        g.fillStyle(0xffffff);[110, 134, 158, 182].forEach(y => g.fillCircle(95 + (y - 146) * 0.03, y, 4.5)); // straining buttons
         g.fillStyle(0x4fc3f7).fillRect(48, 108, 28, 22);                                   // pocket
         g.fillStyle(0xffd54f).fillCircle(124, 116, 8);                                     // badge
         g.fillStyle(0x1a237e).fillRect(34, 92, 38, 10).fillRect(118, 92, 38, 10);          // epaulettes
@@ -331,6 +352,14 @@
       });
       this.drawBusTexture('bus', false);
       this.drawBusTexture('busGold', true);
+      this.gfx('redatArm', 170, 64, g => {
+        g.fillStyle(0x000000, 0.25).fillRoundedRect(4, 26, 120, 26, 12);        // shadow on the road
+        g.fillStyle(0x7cb342).fillRoundedRect(0, 18, 62, 28, 12);               // green sleeve
+        g.fillStyle(0x6d4c41).fillRoundedRect(52, 21, 70, 22, 11);              // forearm
+        g.fillStyle(0x6d4c41).fillEllipse(132, 32, 40, 34);                     // open palm
+        for (const [x, y] of [[146, 16], [154, 24], [156, 34], [152, 44]]) g.fillRoundedRect(x - 4, y - 5, 20, 10, 5); // fingers
+        g.fillRoundedRect(122, 8, 10, 18, 5);                                   // thumb
+      });
       this.makeHostAvatar();
     }
 
@@ -431,7 +460,7 @@
         const img = new Image();
         img.crossOrigin = 'anonymous';
         img.onload = () => { if (this.textures.exists(key)) this.paintCircle(tex, img); };
-        img.onerror = () => {}; // keep fallback
+        img.onerror = () => { }; // keep fallback
         img.src = /^https?:/i.test(url) ? '/avatar?u=' + encodeURIComponent(url) : url;
       }
       return key;
@@ -514,6 +543,8 @@
         this.add.text(0, 76, 'Top gifter\n= Redat', style(16, '#ccff90')).setOrigin(0.5),
       ]);
       this.bus.add(this.wy.ph);
+      this.redatArm = this.add.image(0, 0, 'redatArm').setOrigin(0.04, 0.5).setDepth(9.6).setScale(0, 0.9).setVisible(false);
+      this.armSignaled = false;
     }
 
     seatViewBase(x, y, ringColor, size = 88) {
@@ -521,7 +552,7 @@
       const ring = this.add.image(0, 0, 'ring').setTint(ringColor).setDisplaySize(size + 14, size + 14);
       const av = this.add.image(0, 0, 'drv_host').setDisplaySize(size, size);
       const name = this.add.text(0, size / 2 + 14, '', style(20)).setOrigin(0.5);
-      const dest = this.add.text(0, -size / 2 - 14, '', style(18)).setOrigin(0.5);
+      const dest = this.add.text(0, -size / 2 - 13, '', style(16)).setOrigin(0.5);
       const lock = this.add.text(size / 2 - 6, -size / 2 + 6, '🔒', style(24)).setOrigin(0.5).setVisible(false);
       c.add([ring, av, name, dest, lock]);
       this.bus.add(c);
@@ -577,10 +608,11 @@
       g.fillStyle(0x1565c0).fillRoundedRect(320, 64, 440, 46, { tl: 0, tr: 0, bl: 14, br: 14 });
       this.add.text(36, 16, 'ታክሲ', style(40, '#fdd835')).setDepth(D);
       this.add.text(36, 64, 'ADDIS TAXI RUSH', style(20, '#ffffff')).setDepth(D);
-      this.add.text(540, 41, 'BOLE ↔ PIASSA', style(34, '#0d47a1', { stroke: '#ffffff', strokeThickness: 2 })).setOrigin(0.5).setDepth(D);
+      this.add.text(540, 41, 'BOLE ↔ PIYASSA', style(34, '#0d47a1', { stroke: '#ffffff', strokeThickness: 2 })).setOrigin(0.5).setDepth(D);
       this.nextText = this.add.text(540, 84, '', style(22, '#ffffff', { strokeThickness: 3, stroke: '#0d47a1' })).setOrigin(0.5).setDepth(D);
-      this.progBg = this.add.rectangle(340, 104, 400, 6, 0x0d47a1).setOrigin(0, 0.5).setDepth(D);
-      this.progFill = this.add.rectangle(340, 104, 400, 6, 0xfdd835).setOrigin(0, 0.5).setDepth(D);
+      this.add.rectangle(340, 104, 400, 4, 0x0d47a1).setOrigin(0, 0.5).setDepth(D);
+      this.routeDots = STOPS.map((st, i) => this.add.circle(340 + i * (400 / (STOPS.length - 1)), 104, 3.5, 0xbbdefb).setDepth(D));
+      this.routeMarker = this.add.circle(340, 104, 7, 0xfdd835).setStrokeStyle(2, 0x0d47a1).setDepth(D);
       this.bankText = this.add.text(1050, 18, '💰 0', style(38, '#ffd54f')).setOrigin(1, 0).setDepth(D);
       this.add.text(1050, 70, 'ETB · ብር collected', style(18, '#fff8e1')).setOrigin(1, 0).setDepth(D);
       this.connDot = this.add.circle(30, 102, 5, 0x9e9e9e).setDepth(D);
@@ -621,7 +653,7 @@
       lg.fillStyle(0x0b1220, 0.82).fillRoundedRect(12, 1636, 1056, 276, 22);
       lg.lineStyle(3, 0x42a5f5, 0.8).strokeRoundedRect(12, 1636, 1056, 276, 22);
       this.add.text(540, 1662, 'HOW TO PLAY · እንዴት ይጫወታሉ', style(28, '#fdd835')).setOrigin(0.5).setDepth(D);
-      this.add.text(540, 1706, '💬 Comment  !taxi  !bole  !piassa  !megenagna  !gibi  → board', style(25, '#ffffff')).setOrigin(0.5).setDepth(D);
+      this.add.text(540, 1706, '💬 Comment  !taxi  or a stop:  !bole  !mega  !stadium  !piyassa …', style(25, '#ffffff')).setOrigin(0.5).setDepth(D);
       const rows = [
         ['❤️ Likes → Hype ⚡ Turbo (faster, 2x ETB)', '🌹 Small gift → Terf squeeze / steal seat'],
         ['➕ Follow → skip the roadside queue', '🍩 Medium gift → 🚨 Trafik checkpoint!'],
@@ -631,7 +663,7 @@
         this.add.text(36, 1752 + i * 46, r[0], style(22, '#e3f2fd', { align: 'left' })).setOrigin(0, 0.5).setDepth(D);
         this.add.text(552, 1752 + i * 46, r[1], style(22, '#e3f2fd', { align: 'left' })).setOrigin(0, 0.5).setDepth(D);
       });
-      this.add.text(540, 1888, 'Seats fill first, then riders squeeze into ትርፍ Terf spots — watch out for Trafik!', style(18, '#ffab91')).setOrigin(0.5).setDepth(D);
+      this.ticker = this.add.text(W, 1888, ROUTE_TEXT, style(19, '#ffe082', { align: 'left' })).setOrigin(0, 0.5).setDepth(D);
 
       // central announcement banner
       this.bannerC = this.add.container(540, 1000).setDepth(12).setVisible(false);
@@ -745,15 +777,32 @@
     }
 
     parseDest(c) {
-      const s = String(c).toLowerCase();
-      if (/bole|ቦሌ/.test(s)) return 0;
-      if (/megenagna|መገናኛ/.test(s)) return 1;
-      if (/gibi|ግቢ/.test(s)) return 2;
-      if (/piassa|piazza|ፒያሳ/.test(s)) return 3;
-      if (/taxi|ታክሲ/.test(s)) return -1;
+      const raw = String(c).trim().toLowerCase();
+      const bang = raw.startsWith('!') ? raw.slice(1).replace(/[\s_.\-']/g, '') : null;
+      if (bang !== null && /^(taxi|ታክሲ)/.test(bang)) return -1;
+      for (let i = 0; i < STOPS.length; i++) {
+        for (const a of STOPS[i].alias) {
+          if (bang !== null && bang.startsWith(a)) return i;
+          if (/[\u1200-\u137f]/.test(a) && raw.includes(a)) return i; // Amharic works without "!"
+        }
+      }
+      if (raw.includes('ታክሲ')) return -1;
       return null;
     }
-    randomDest() { const opts = STOPS.map((_, i) => i).filter(i => i !== this.stopIdx); return pick(opts); }
+
+    // The next n stops the taxi will reach (it runs Bole → Piyassa → Bole …)
+    routeAhead(n) {
+      const out = []; let i = this.stopIdx, d = this.dir;
+      for (let k = 0; k < n; k++) {
+        let j = i + d;
+        if (j < 0 || j >= STOPS.length) { d = -d; j = i + d; }
+        out.push(j); i = j;
+        if (i === STOPS.length - 1) d = -1; else if (i === 0) d = 1;
+      }
+      return out;
+    }
+    legsTo(dest) { const a = this.routeAhead(STOPS.length * 2); const k = a.indexOf(dest); return k < 0 ? a.length : k + 1; }
+    randomDest() { return pick(this.routeAhead(6).slice(1)); } // !taxi = a ride of 2-6 stops
 
     onCommand(user, comment) {
       let dest = this.parseDest(comment);
@@ -765,7 +814,7 @@
       if (this.redat === user) { this.popup(this.doorWorld(), STOPS[dest].am + '! ' + STOPS[dest].en + '!', '#b2ff59', 40); return; }
       const seat = this.seatOfUser(user.id);
       if (seat) {
-        if (dest !== seat.occupant.dest) { seat.occupant.dest = dest; this.renderSeat(seat); this.popup(this.seatWorld(seat), '→ ' + STOPS[dest].en, hex(STOPS[dest].color), 28); }
+        if (dest !== seat.occupant.dest) { const p = seat.occupant; p.dest = dest; p.maxLegs = p.legs + this.legsTo(dest) + 1; this.renderSeat(seat); this.popup(this.seatWorld(seat), '→ ' + STOPS[dest].en, hex(STOPS[dest].color), 28); }
         return;
       }
       const qi = this.queue.findIndex(q => q.user === user);
@@ -838,7 +887,7 @@
       if (!show) return;
       v.av.setTexture(this.avatarKey(p.user)).setDisplaySize(v.size, v.size);
       v.name.setText(trunc(p.user.name, 10));
-      v.dest.setText('→ ' + STOPS[p.dest].am).setColor(hex(STOPS[p.dest].color));
+      v.dest.setText('▸' + STOPS[p.dest].short).setColor(hex(STOPS[p.dest].color));
       v.lock.setVisible(!!p.locked);
     }
     renderAllSeats() { this.seats.forEach(s => this.renderSeat(s)); }
@@ -862,7 +911,7 @@
     }
 
     boardPassenger(user, dest, seat, opts = {}) {
-      const p = { user, dest, seat, locked: !!opts.locked, legs: 0, arriving: true };
+      const p = { user, dest, seat, locked: !!opts.locked, legs: 0, maxLegs: this.legsTo(dest) + 1, arriving: true };
       seat.occupant = p;
       this.renderSeat(seat);
       if (seat.id === 'BKT') this.updateBackBench();
@@ -989,7 +1038,7 @@
       this.stopIdx = this.nextIdx();
       if (this.stopIdx === STOPS.length - 1) this.dir = -1; else if (this.stopIdx === 0) this.dir = 1;
       const s = STOPS[this.stopIdx];
-      this.stopT = CONFIG.stopSeconds; this.legProgress = 0;
+      this.stopT = CONFIG.stopSeconds; this.legProgress = 0; this.armSignaled = false;
       this.banner(`🚏 ${s.en.toUpperCase()} · ${s.am}`, 'ወራጅ አለ? Anyone getting off?', s.color, 2000);
       sfx.horn();
       const leaving = [];
@@ -997,7 +1046,7 @@
         const p = seat.occupant;
         if (!p || p.arriving) continue;
         p.legs++;
-        if (p.dest === this.stopIdx || p.legs >= CONFIG.maxLegs) leaving.push(p);
+        if (p.dest === this.stopIdx || p.legs >= p.maxLegs) leaving.push(p);
       }
       leaving.forEach((p, i) => this.time.delayedCall(400 + i * 600, () => this.alight(p, p.dest === this.stopIdx)));
       this.time.delayedCall(1500 + leaving.length * 600, () => this.seats.forEach(seat => { const p = seat.occupant; if (p && !p.arriving && !leaving.includes(p)) this.collectFare(p); }));
@@ -1005,6 +1054,23 @@
     }
 
     depart() { sfx.horn(); this.popup({ x: BUS_X, y: BUS_Y - BUS_H / 2 * BUS_S - 20 }, 'እንሂድ! Let\'s go!', '#ffffff', 30); }
+
+    // Redat leans out and pats the air: "slow down, we're pulling over" to the cars behind.
+    redatSignal() {
+      const arm = this.redatArm;
+      this.tweens.killTweensOf(arm);
+      arm.setVisible(true).setScale(0, 0.9).setAngle(20);
+      this.tweens.add({ targets: this.wy.c, x: DOOR.x + 14, duration: 200, yoyo: true, hold: 1700 }); // leans out of the door
+      this.tweens.add({
+        targets: arm, scaleX: 0.9, duration: 220, ease: 'Back.Out',
+        onComplete: () => this.tweens.add({
+          targets: arm, angle: { from: 20, to: 60 }, duration: 230, yoyo: true, repeat: 3, ease: 'Sine.InOut',
+          onComplete: () => this.tweens.add({ targets: arm, scaleX: 0, duration: 200, onComplete: () => arm.setVisible(false) }),
+        }),
+      });
+      const d = this.doorWorld();
+      this.popup({ x: d.x + 110, y: d.y + 120 }, '✋ ቀስ በል! Slow down!', '#ccff90', 26);
+    }
 
     // ================================================== Hype / events =====
     startTurbo() {
@@ -1174,8 +1240,13 @@
 
     updateHUD() {
       const next = STOPS[this.nextIdx()];
-      this.nextText.setText(this.stopT > 0 ? `STOP ▸ ${STOPS[this.stopIdx].en} ${STOPS[this.stopIdx].am}` : `NEXT ▸ ${next.en} ${next.am}`);
-      this.progFill.setScale(this.stopT > 0 ? 1 : Math.min(1, this.legProgress / (CONFIG.baseSpeed * CONFIG.legSeconds)), 1);
+      const cur = STOPS[this.stopIdx];
+      this.nextText.setText(this.stopT > 0 ? `STOP ▸ ${cur.en} ${cur.am}` : `NEXT ▸ ${next.en} ${next.am}`);
+      this.nextText.setScale(Math.min(1, 420 / Math.max(1, this.nextText.width)));
+      const frac = this.stopT > 0 ? 0 : Math.min(1, this.legProgress / (CONFIG.baseSpeed * CONFIG.legSeconds));
+      const pos = this.stopIdx + (this.nextIdx() - this.stopIdx) * frac;
+      this.routeMarker.setX(340 + pos * (400 / (STOPS.length - 1)));
+      this.routeDots.forEach((d, i) => d.setFillStyle(i === this.stopIdx ? 0xffffff : i === this.nextIdx() ? 0xfdd835 : 0xbbdefb).setRadius(i === this.nextIdx() ? 5 : 3.5));
       this.bankText.setText('💰 ' + fmt(this.bank));
       const turbo = this.turboT > 0;
       this.hypeFill.setScale(this.hype / 100, 1).setFillStyle(turbo ? (Math.sin(this.t * 20) > 0 ? 0xffea00 : 0xff6d00) : 0xff4081);
@@ -1249,7 +1320,7 @@
     }
     sim(key) {
       const push = ev => this.inbox.push(ev);
-      const cmds = ['!taxi', '!bole', '!piassa', '!megenagna', '!gibi'];
+      const cmds = ['!taxi', '!taxi', '!bole', '!mega', '!stadium', '!flamingo', '!posta bet', '!piyassa', 'ፒያሳ'];
       switch (key) {
         case '1': push({ type: 'chat', user: this.simUser(true), comment: pick(cmds) }); break;
         case '2': for (let i = 0; i < 6; i++) push({ type: 'chat', user: this.simUser(true), comment: pick(cmds) }); break;
@@ -1296,7 +1367,12 @@
       const dy = this.speed * dt;
       this.road.tilePositionY -= dy;
       this.speedlines.tilePositionY -= dy * 2.2;
-      if (this.stopT <= 0 && !this.trafikActive()) { this.legProgress += dy; if (this.legProgress >= CONFIG.baseSpeed * CONFIG.legSeconds) this.arrive(); }
+      if (this.stopT <= 0 && !this.trafikActive()) {
+        this.legProgress += dy;
+        const left = CONFIG.baseSpeed * CONFIG.legSeconds - this.legProgress;
+        if (!this.armSignaled && this.redat && left < this.speed * 1.5) { this.armSignaled = true; this.redatSignal(); }
+        if (left <= 0) this.arrive();
+      }
 
       // scenery
       for (const p of this.props) { p.y += dy; if (p.y > H + 160) this.placeProp(p, -160 - rand(0, 500)); }
@@ -1371,18 +1447,21 @@
         T.callout = rand(...CONFIG.calloutEvery);
         if (this.redat) {
           const full = this.seatedCount() === this.seats.length;
-          this.popup({ x: this.doorWorld().x + 50, y: this.doorWorld().y - 40 }, full ? 'ሞልቷል! FULL!' : pick(CALLOUTS), '#b2ff59', 34);
+          this.popup({ x: this.doorWorld().x + 50, y: this.doorWorld().y - 40 }, full ? 'ሞልቷል! FULL!' : Math.random() < 0.5 ? `${STOPS[this.nextIdx()].am}! ${STOPS[this.nextIdx()].en}!` : pick(CALLOUTS), '#b2ff59', 34);
           this.tweens.add({ targets: this.wy.c, angle: { from: -8, to: 8 }, duration: 120, yoyo: true, repeat: 2, onComplete: () => this.wy.c.setAngle(0) });
         } else {
           this.tweens.add({ targets: this.wy.ph, scale: { from: 1, to: 1.15 }, duration: 220, yoyo: true });
         }
       }
 
+      // Redat's arm sticks out of the sliding door
+      if (this.redatArm.visible) { const d = this.doorWorld(); this.redatArm.setPosition(d.x + 22 + (this.bus.x - BUS_X), d.y + 16 + this.bounce.y); }
       // bus motion
       const sway = Math.sin(this.t * 1.7) * 2.5 * Math.min(1.5, this.speed / CONFIG.baseSpeed);
       this.bus.setPosition(BUS_X + sway, BUS_Y + this.bounce.y);
       this.busShadow.setPosition(BUS_X + 14 + sway, BUS_Y + 18);
       this.exhaust.frequency = this.turboT > 0 ? 50 : this.stopT > 0 ? 260 : 140;
+      this.ticker.x -= 55 * dt; if (this.ticker.x < -this.ticker.width) this.ticker.x = W;
       for (let i = 0; i < this.qSlots.length; i++) if (this.qSlots[i].c.visible) this.qSlots[i].wave.setAngle(Math.sin(this.t * 9 + i) * 28);
 
       // throttled housekeeping
@@ -1416,7 +1495,7 @@
   const fontsReady = Promise.race([
     Promise.all([document.fonts.load('700 40px Fredoka'), document.fonts.load('800 40px "Noto Sans Ethiopic"', 'ታክሲ')]),
     new Promise(r => setTimeout(r, 2500)),
-  ]).catch(() => {});
+  ]).catch(() => { });
   fontsReady.then(() => {
     window.game = new Phaser.Game({
       type: QS.get('canvas') === '1' ? Phaser.CANVAS : Phaser.AUTO,

@@ -8,6 +8,7 @@ Every graphic and sound is generated in code, so there are no asset files to man
 server.js          TikTok bridge (live or mock) · static server :3000 · WebSocket :8080 · avatar proxy
 public/index.html  Page shell + debug overlay
 public/game.js     The whole game (Phaser scene, Web Audio synth, simulator)
+public/vendor/      phaser.min.js (Phaser 3.90.0, served locally)
 public/host.png    (optional) your avatar for the driver seat
 ```
 
@@ -21,20 +22,31 @@ public/host.png    (optional) your avatar for the driver seat
 | Battery box (pillow seat) | 1 | **1.3x** | Bounces ("BOING!") on every pothole or speed bump |
 | Middle rows | 6 + 3 Terf | 1x | 2 standard seats + 1 fold-down **ትርፍ Terf** jump seat per row |
 | Back bench | 3 + 1 Terf | 1x | When the Terf rider squeezes in, the bench re-spaces from 3 to 4 |
-| **ረዳት Redat** | 1 | **10% cut** | Hangs out of the sliding door, earns 10% of every fare and shouts the stops |
+| **ረዳት Redat** | 1 | **10% cut** | Hangs out of the sliding door, earns 10% of every fare and shouts the stops. About 1.5 s before each stop he leans out and pats the air with his arm ("✋ ቀስ በል! Slow down!") to warn the cars behind that the taxi is pulling over |
 
 Seats fill in this order for comment riders: standard seats → battery box → front VIP → Terf. Terf is the overload, so it fills last.
 
 ### Economy
 - A rider pays the fare when they board and again at every stop: `10 ETB × seat mult × (hype or turbo) × contract`.
-- Riding to the stop you picked pays a **destination bonus** (`ወራጅ!`). The route runs back and forth Bole ↔ Megenagna ↔ Gibi ↔ Piassa, about 40 s per leg at base speed, with a 6 s pause at each stop.
+- Riding to the stop you picked pays a **destination bonus** (`ወራጅ!`). Legs take about 40 s at base speed, with a 6 s pause at each stop.
+
+### Route (Bole ↔ Piyassa)
+The taxi runs the real line end to end, then turns around:
+
+Bole ቦሌ → Alem Cinema ዓለም ሲኒማ → Japan ጃፓን → Rwanda ሩዋንዳ → Wello Sefer ወሎ ሰፈር → Metemia ሜተሚያ → Mega ሜጋ → Shoa Dabo ሸዋ ዳቦ → Demble ደምበል → Flamingo ፍላሚንጎ → Estifanos Chaf እስጢፋኖስ ጫፍ → Stadium ስታዲየም → Ambassador አምባሳደር → Posta Bet ፖስታ ቤት → Tedros Adebabay ቴዎድሮስ አደባባይ → Eliana ኤሊያና → Piyassa ፒያሳ
+
+- The route sign has a dot for every stop and a yellow marker that shows where the taxi is. The full stop list scrolls along the bottom of the how-to-play panel.
+- Each rider's chip shows their stop in Amharic, color-coded from blue (Bole) to red (Piyassa).
+- `!taxi` gives a ride of 2–6 stops ahead. Naming a stop rides all the way there, so `!piyassa` from Bole is the full 16-stop trip and pays a fare at every stop.
+- The Redat shouts the next stop about half the time.
+- The stop list (names, Amharic spellings, typed aliases) is the `STOPS` array at the top of `public/game.js`.
 - Gifts give 5 points per diamond. A follow gives 50. Every 10 likes give 1.
 - The leaderboard shows the top riders by ETB. Scores are saved to localStorage, so an OBS refresh doesn't wipe them.
 
 ### Interactions
 | Viewer action | Effect |
 |---|---|
-| `!taxi` `!bole` `!piassa` `!megenagna` `!gibi` (or ታክሲ ቦሌ ፒያሳ መገናኛ ግቢ) | The viewer waits in the roadside queue (waving 👋), then boards. Commenting again while seated changes the destination |
+| `!taxi`, or `!` + any stop: `!bole` `!alem cinema` `!japan` `!mega` `!stadium` `!posta bet` `!tedros` `!piyassa`… Spaces and capitals don't matter; short forms like `!alem`, `!shoa` and `!posta` work. The Amharic name also works on its own, without `!` (ፒያሳ, ስታዲየም…) | The viewer waits in the roadside queue (waving 👋), then boards. Commenting again while seated changes the destination |
 | **Likes** | Fill the **Redat Hype** meter: up to 1.5x speed and 1.5x fare. When it's full (about 200 likes) you get **⚡ TURBO** for 15 s (1.8x speed, 2x fare, speed lines) |
 | **Follow** | Skips to the front of the queue (⭐) and +50 |
 | **Small gift** (Rose…) | **Terf squeeze / seat steal**. The gifter boards immediately. If the bus is full, a random unlocked non-gifter (Terf riders first) is **BUMPED** to the roadside. The gifter's seat is **🔒 locked**. If they were already seated, they get locked and upgraded to VIP |
@@ -67,6 +79,7 @@ Requires **Node 20+** (tiktok-live-connector v2 is ESM-only).
 ```bash
 cd taxi_rush
 npm install                 # express, ws, tiktok-live-connector (already in package.json)
+                            # Phaser 3.90 ships as one file in public/vendor/phaser.min.js (no CDN needed; jsDelivr is only a fallback)
 # fresh project from scratch would be:
 #   npm init -y && npm pkg set type=module && npm install express ws tiktok-live-connector@^2.5.0
 ```
