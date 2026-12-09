@@ -2,7 +2,7 @@
  *  Addis Taxi Rush · ታክሲ  —  TikTok LIVE interactive minibus game (Phaser 3)
  *  Logical canvas 1080x1920 (9:16). Everything is procedurally drawn: no image
  *  or audio assets are required. Events arrive from server.js over WebSocket,
- *  or from the keyboard simulator (keys 1-9, 0, D, M, Shift+R).
+ *  or from the keyboard simulator (keys 1-9, 0, D, M, r, Shift+R).
  *  URL options: ?debug=1  ?fps=30  ?canvas=1  ?mute=1  ?ws=ws://host:8080
  * ==========================================================================*/
 'use strict';
@@ -16,11 +16,22 @@
     commentCooldownMs: 15000,  // per-user command cooldown (client side)
     queueMax: 40,              // roadside queue cap; extra riders are turned away
     boardInterval: 1.2,        // seconds between two boardings
-    baseFare: 10,              // ETB per leg (x seat mult x hype/turbo/contract)
-    destBonus: 20,             // ETB bonus for riding to your chosen stop
-    redatCut: 0.10,           // Redat earns this share of every fare collected
-    giftPointsPerDiamond: 5,
-    followBonus: 50,
+    // Two scores only: ⭐ is earned by riding, 💎 is what you gift. Gifts never give ⭐.
+    baseFare: 10,              // ⭐ per stop ridden (x seat mult x hype/turbo/contract)
+    destBonus: 20,             // ⭐ bonus for riding to your chosen stop
+    followBonus: 50,           // ⭐ points for a follow
+    // The 2 front seats belong to the top 2 gifters of the session (window = #1, next to the driver = #2).
+    // The Redat (door duty) is the chore nobody wants: the latest bumped rider, or someone drafted at a stop.
+    redatWage: 3,              // ⭐ per stop worked at the door (much less than riding pays)
+    redatShiftStops: 4,        // stops until the Redat is released and boards as a passenger
+    redatShiftPay: 20,         // ⭐ when the shift is over
+    redatDraftMin: 4,          // at least this many seated riders before someone gets drafted
+    sessionGapHours: 3,        // a save older than this starts a fresh session (💎 & ⭐ back to 0)
+    goalStart: 300, goalGrowth: 1.5, goalBonus: 25, // community 💎 goal → TURBO + ⭐ for everyone seated
+    contractGiftExtend: 5,     // any gift during a Contract adds this many seconds
+    trafikBribe: true,         // a small gift during a Terf check bribes the officer (ጉቦ)
+    riderRoundSeconds: 600,    // every 10 min the #1 ⭐ rider still around wins a locked seat
+    riderRoundBonus: 50,
     likePower: 0.5,            // hype per like (100 = TURBO)
     hypeDecay: 1.5,            // hype lost per second
     turboSeconds: 15,
@@ -29,7 +40,7 @@
     stopSeconds: 6,
     trafikApproachSeconds: 7,  // officer walks up while the taxi brakes
     trafikSeconds: 21,         // total checkpoint time (approach + talk with the driver)
-    trafikBaseLikes: 40, trafikLikesPerTerf: 25, trafikFinePerTerf: 25,
+    trafikBaseLikes: 40, trafikLikesPerTerf: 25, trafikFinePerTerf: 10, // ⭐ lost by each caught Terf rider
     contractSeconds: 60, contractExtend: 30, contractMax: 150,
     hazardEvery: [25, 40],     // seconds between potholes / speed bumps
     trafficEvery: [6, 12],     // seconds between oncoming cars
@@ -37,7 +48,6 @@
     bigEventGap: { small: 2, medium: 4, large: 5, follow: 1.5 }, // gifts & follows play one at a time
     popupMs: 2200,             // floating text lifetime
     bannerScale: 1.5,          // multiplier on every banner's on-screen time
-    redatGifts: ['hand hearts', 'perfume', 'hat and mustache'], // dedicated "claim the door" gifts
     maxAvatarTextures: 90,
     maxEventsPerFrame: 10,
   };
@@ -89,7 +99,9 @@
   ];
   const DOOR = { x: 240, y: -230 };
   const SEAT_DEFS = [
-    { id: 'F1', type: 'front', x: 0, y: -420 }, { id: 'F2', type: 'front', x: 150, y: -420 },
+    // F1 = by the window (#1 gifter), F2 = next to the driver (#2 gifter)
+    { id: 'F1', type: 'front', x: 150, y: -420, ring: 0xffd54f, ph: '👑\n#1 💎', size: 100 },
+    { id: 'F2', type: 'front', x: 0, y: -420, ring: 0xcfd8dc, ph: '🥈\n#2 💎', size: 100 },
     { id: 'BAT', type: 'battery', x: -70, y: -250 },
     { id: 'R1A', type: 'standard', x: -165, y: -70 }, { id: 'R1B', type: 'standard', x: -50, y: -70 }, { id: 'R1T', type: 'terf', x: 85, y: -60 },
     { id: 'R2A', type: 'standard', x: -165, y: 125 }, { id: 'R2B', type: 'standard', x: -50, y: 125 }, { id: 'R2T', type: 'terf', x: 85, y: 135 },
@@ -99,10 +111,11 @@
   ];
   const STANDARD_IDS = ['R1A', 'R1B', 'R2A', 'R2B', 'R3A', 'R3B', 'BK1', 'BK2', 'BK3'];
   const TERF_IDS = ['R1T', 'R2T', 'R3T', 'BKT'];
-  const ORDER_COMMENT = [...STANDARD_IDS, 'BAT', 'F1', 'F2', ...TERF_IDS]; // standard first, Terf last
-  const ORDER_GIFT = ['F1', 'F2', ...STANDARD_IDS, 'BAT', ...TERF_IDS];    // gifters go VIP first
+  const THRONE_IDS = ['F1', 'F2'];                                         // only ever taken by the top 2 gifters
+  const ORDER_COMMENT = [...STANDARD_IDS, 'BAT', ...TERF_IDS];             // standard first, Terf last
+  const ORDER_GIFT = ['BAT', ...STANDARD_IDS, ...TERF_IDS];                // other gifters get the best free seat
   const SEAT_STYLE = {
-    front: { mult: 1.5, ring: 0xffd54f, ph: 'VIP\nx1.5' },
+    front: { mult: 1, ring: 0xffd54f, ph: '' },                             // gifter thrones: no ⭐ fares
     battery: { mult: 1.3, ring: 0x00e5ff, ph: '🔋\nx1.3' },
     standard: { mult: 1.0, ring: 0xffffff, ph: '' },
     terf: { mult: 1.0, ring: 0xff7043, ph: 'ትርፍ' },
@@ -220,14 +233,15 @@
       this.seats = SEAT_DEFS.map(d => ({ ...d, cx: d.x, occupant: null }));
       this.seatById = Object.fromEntries(this.seats.map(s => [s.id, s]));
       this.queue = [];
-      this.redat = null;
-      this.bank = 0;
+      this.redat = null; this.redatStops = 0;
+      this.throneSince = { F1: 0, F2: 0 };
+      this.goal = { have: 0, at: CONFIG.goalStart };
       this.hype = 0; this.turboT = 0;
       this.contractT = 0; this.contractUser = null;
       this.trafik = null; this.trafikPending = []; this.terfBlockT = 0;
       this.speed = 0; this.legProgress = 0; this.stopIdx = 0; this.dir = 1; this.stopT = 0;
       this.inbox = []; this.eventLog = []; this.evCount = 0; this.evRate = 0;
-      this.timers = { board: 0, callout: 8, hud: 0, lb: 0, save: 10, dbg: 0, prune: 30, eng: 0, hazard: 15, traffic: 3, rate: 1, big: 0 };
+      this.timers = { board: 0, callout: 8, hud: 0, lb: 0, save: 10, dbg: 0, prune: 30, eng: 0, hazard: 15, traffic: 3, rate: 1, big: 0, round: CONFIG.riderRoundSeconds };
       this.bigQueue = []; // gifts & follows waiting to be played one by one
       this.bounce = { y: 0 };
       this.wsState = 'connecting'; this.serverStatus = null;
@@ -244,7 +258,9 @@
       this.buildInput();
 
       connectWS(msg => this.onServer(msg), st => { this.wsState = st; });
-      this.renderAllSeats(); this.renderRedat(); this.refreshQueue(); this.updateLeaderboard();
+      this.renderAllSeats(); this.renderRedat(); this.refreshQueue();
+      this.syncThrones(false); // top 2 gifters of this session take the front seats again after an OBS refresh
+      this.updateLeaderboard();
       this.banner('ADDIS TAXI RUSH', 'Comment !taxi to ride · ታክሲ ይያዙ', 0x1565c0, 2600);
       window.__taxi = this;
     }
@@ -510,7 +526,6 @@
       this.busGold = this.add.image(0, 0, 'busGold').setAlpha(0);
       this.bus.add([this.busImg, this.busGold]);
       this.bus.add(this.add.text(0, -540, 'ቦሌ ⇄ ፒያሳ', style(30, '#0d47a1', { stroke: '#e3f2fd', strokeThickness: 4 })).setOrigin(0.5));
-      this.bus.add(this.add.text(75, -503, '👑 VIP FRONT', style(18, '#ffd54f')).setOrigin(0.5));
       this.bus.add(this.add.text(-188, -250, 'BATTERY', style(16, '#80deea')).setOrigin(0.5).setAngle(-90));
       this.bus.add(this.add.text(DOOR.x - 30, DOOR.y - 135, 'DOOR', style(16, '#b0bec5')).setOrigin(0.5).setAngle(90));
 
@@ -522,25 +537,25 @@
 
       // passenger seats
       for (const s of this.seats) {
-        const st = SEAT_STYLE[s.type];
+        const st = SEAT_STYLE[s.type], ring = s.ring || st.ring, ph = s.ph || st.ph, size = s.size || 88;
         s.ph = this.add.container(s.x, s.y);
-        s.ph.add(this.add.image(0, 0, 'ringDash').setTint(st.ring).setAlpha(0.55).setDisplaySize(92, 92));
-        if (st.ph) s.ph.add(this.add.text(0, 0, st.ph, style(s.type === 'terf' ? 26 : 22, hex(st.ring), { strokeThickness: 4 })).setOrigin(0.5));
+        s.ph.add(this.add.image(0, 0, 'ringDash').setTint(ring).setAlpha(0.55).setDisplaySize(size + 4, size + 4));
+        if (ph) s.ph.add(this.add.text(0, 0, ph, style(s.type === 'terf' ? 26 : 22, hex(ring), { strokeThickness: 4 })).setOrigin(0.5));
         this.bus.add(s.ph);
-        s.view = this.seatViewBase(s.x, s.y, st.ring);
+        s.view = this.seatViewBase(s.x, s.y, ring, size);
       }
 
-      // Redat at the sliding door
-      this.wy = this.seatViewBase(DOOR.x, DOOR.y, 0x76ff03, 104);
-      this.wy.badge = this.add.text(0, -76, 'ረዳት', style(26, '#b2ff59')).setOrigin(0.5);
-      this.wy.cut = this.add.text(0, 92, '', style(18, '#ccff90')).setOrigin(0.5);
+      // Redat at the sliding door: door duty, the seat nobody wants
+      this.wy = this.seatViewBase(DOOR.x, DOOR.y, 0x9e9e9e, 92);
+      this.wy.badge = this.add.text(0, -70, '🚪 ረዳት', style(24, '#cfd8dc')).setOrigin(0.5);
+      this.wy.cut = this.add.text(0, 80, '', style(16, '#eceff1')).setOrigin(0.5, 0);
       this.wy.c.add([this.wy.badge, this.wy.cut]);
       this.wy.ph = this.add.container(DOOR.x, DOOR.y);
       this.wy.ph.add([
-        this.add.image(0, 0, 'ringDash').setTint(0x76ff03).setDisplaySize(104, 104),
-        this.add.text(0, 0, '🎁', style(40)).setOrigin(0.5),
-        this.add.text(0, -76, 'ረዳት', style(26, '#b2ff59')).setOrigin(0.5),
-        this.add.text(0, 76, 'Top gifter\n= Redat', style(16, '#ccff90')).setOrigin(0.5),
+        this.add.image(0, 0, 'ringDash').setTint(0x9e9e9e).setDisplaySize(96, 96),
+        this.add.text(0, 0, '🚪', style(38)).setOrigin(0.5),
+        this.add.text(0, -70, 'ረዳት', style(24, '#cfd8dc')).setOrigin(0.5),
+        this.add.text(0, 72, 'door duty:\nnext bumped', style(15, '#eceff1')).setOrigin(0.5),
       ]);
       this.bus.add(this.wy.ph);
       this.redatArm = this.add.image(0, 0, 'redatArm').setOrigin(0.04, 0.5).setDepth(9.6).setScale(0, 0.9).setVisible(false);
@@ -613,13 +628,16 @@
       this.add.rectangle(340, 104, 400, 4, 0x0d47a1).setOrigin(0, 0.5).setDepth(D);
       this.routeDots = STOPS.map((st, i) => this.add.circle(340 + i * (400 / (STOPS.length - 1)), 104, 3.5, 0xbbdefb).setDepth(D));
       this.routeMarker = this.add.circle(340, 104, 7, 0xfdd835).setStrokeStyle(2, 0x0d47a1).setDepth(D);
-      this.bankText = this.add.text(1050, 18, '💰 0', style(38, '#ffd54f')).setOrigin(1, 0).setDepth(D);
-      this.add.text(1050, 70, 'ETB · ብር collected', style(18, '#fff8e1')).setOrigin(1, 0).setDepth(D);
+      // community gift goal: everyone's 💎 together → TURBO + ⭐ for everyone on board
+      this.goalText = this.add.text(1050, 16, '', style(32, '#80d8ff')).setOrigin(1, 0).setDepth(D);
+      this.add.text(1050, 56, '🎯 GIFT GOAL → ⚡ TURBO party', style(16, '#e1f5fe')).setOrigin(1, 0).setDepth(D);
+      this.add.rectangle(790, 94, 260, 12, 0x263238).setOrigin(0, 0.5).setDepth(D);
+      this.goalFill = this.add.rectangle(790, 94, 260, 12, 0x40c4ff).setOrigin(0, 0.5).setDepth(D).setScale(0, 1);
       this.connDot = this.add.circle(30, 102, 5, 0x9e9e9e).setDepth(D);
       this.connText = this.add.text(42, 102, '', style(14, '#cfd8dc', { strokeThickness: 2 })).setOrigin(0, 0.5).setDepth(D);
 
       // hype / turbo meter
-      this.hypeLabel = this.add.text(30, 132, '❤️ REDAT HYPE', style(24, '#ff80ab')).setDepth(D);
+      this.hypeLabel = this.add.text(30, 132, '❤️ HYPE', style(24, '#ff80ab')).setDepth(D);
       this.hypeMult = this.add.text(690, 132, 'x1.00', style(24, '#ffffff')).setOrigin(1, 0).setDepth(D);
       this.add.rectangle(30, 188, 660, 26, 0x263238).setOrigin(0, 0.5).setDepth(D);
       this.hypeFill = this.add.rectangle(30, 188, 660, 26, 0xff4081).setOrigin(0, 0.5).setDepth(D).setScale(0, 1);
@@ -635,33 +653,36 @@
 
       // leaderboard
       const lb = this.add.graphics().setDepth(D - 1);
-      lb.fillStyle(0x0b1220, 0.72).fillRoundedRect(12, 276, 262, 400, 22);
-      lb.lineStyle(3, 0xffd54f, 0.7).strokeRoundedRect(12, 276, 262, 400, 22);
-      this.add.text(143, 306, '🏆 TOP RIDERS', style(26, '#ffd54f')).setOrigin(0.5).setDepth(D);
-      this.add.text(143, 336, 'by ETB earned', style(16, '#fff8e1')).setOrigin(0.5).setDepth(D);
-      this.lbRows = [];
-      for (let i = 0; i < 6; i++) {
-        const y = 372 + i * 50;
-        this.lbRows.push({
-          name: this.add.text(26, y, '', style(21, '#ffffff', { align: 'left' })).setOrigin(0, 0.5).setDepth(D),
-          score: this.add.text(262, y + 20, '', style(17, '#ffe082', { align: 'right' })).setOrigin(1, 0.5).setDepth(D),
-        });
-      }
+      lb.fillStyle(0x0b1220, 0.72).fillRoundedRect(12, 276, 262, 450, 22);
+      lb.lineStyle(3, 0xffd54f, 0.7).strokeRoundedRect(12, 276, 262, 450, 22);
+      // Two separate ladders: 💎 gifted (top 2 ride in the front seats) and ⭐ earned by riding.
+      const lbRow = y => ({
+        name: this.add.text(26, y, '', style(19, '#ffffff', { align: 'left' })).setOrigin(0, 0.5).setDepth(D),
+        score: this.add.text(262, y + 18, '', style(16, '#ffe082', { align: 'right' })).setOrigin(1, 0.5).setDepth(D),
+      });
+      this.add.text(143, 302, '💎 TOP GIFTERS', style(22, '#80d8ff')).setOrigin(0.5).setDepth(D);
+      this.lbGift = [0, 1, 2].map(i => lbRow(334 + i * 44));
+      this.lbSteal = this.add.text(143, 472, '', style(15, '#ffd54f', { lineSpacing: 2 })).setOrigin(0.5).setDepth(D);
+      lb.lineStyle(2, 0xffd54f, 0.35).lineBetween(30, 504, 256, 504);
+      this.add.text(143, 526, '⭐ TOP RIDERS', style(22, '#ffd54f')).setOrigin(0.5).setDepth(D);
+      this.lbRide = [0, 1, 2].map(i => lbRow(558 + i * 44));
+      this.lbRound = this.add.text(143, 702, '', style(15, '#b9f6ca')).setOrigin(0.5).setDepth(D);
 
       // how-to-play legend
       const lg = this.add.graphics().setDepth(D - 1);
       lg.fillStyle(0x0b1220, 0.82).fillRoundedRect(12, 1636, 1056, 276, 22);
       lg.lineStyle(3, 0x42a5f5, 0.8).strokeRoundedRect(12, 1636, 1056, 276, 22);
       this.add.text(540, 1662, 'HOW TO PLAY · እንዴት ይጫወታሉ', style(28, '#fdd835')).setOrigin(0.5).setDepth(D);
-      this.add.text(540, 1706, '💬 Comment  !taxi  or a stop:  !bole  !mega  !stadium  !piyassa …', style(25, '#ffffff')).setOrigin(0.5).setDepth(D);
+      const fit = (t, maxW) => t.setScale(Math.min(1, maxW / Math.max(1, t.width))); // never spill out of the panel
+      fit(this.add.text(540, 1706, '💬 !taxi or a stop (!bole !mega !piyassa…) → ride & earn ⭐  ·  💎 Top 2 gifters ride 👑 up front', style(25, '#ffffff')).setOrigin(0.5).setDepth(D), 1020);
       const rows = [
-        ['❤️ Likes → Hype ⚡ Turbo (faster, 2x ETB)', '🌹 Small gift → Terf squeeze / steal seat'],
-        ['➕ Follow → skip the roadside queue', '🍩 Medium gift → 🚨 Trafik checkpoint!'],
-        ['🎁 Top gifter → ረዳት Redat (10% of fares)', '🦁 Large gift → 👑 ኮንትራት Contract 3x'],
+        ['❤️ Likes → Hype ⚡ Turbo (faster, 2x ⭐)', '🌹 Small gift → locked seat · bribes the Trafik'],
+        ['➕ Follow → skip the queue · +50 ⭐', '🍩 Medium gift → 🚨 Trafik checkpoint!'],
+        ['😱 Bumped? → 🚪 ረዳት door duty (gift = escape)', '🦁 Large gift → 👑 ኮንትራት Contract 3x'],
       ];
       rows.forEach((r, i) => {
-        this.add.text(36, 1752 + i * 46, r[0], style(22, '#e3f2fd', { align: 'left' })).setOrigin(0, 0.5).setDepth(D);
-        this.add.text(552, 1752 + i * 46, r[1], style(22, '#e3f2fd', { align: 'left' })).setOrigin(0, 0.5).setDepth(D);
+        fit(this.add.text(36, 1752 + i * 46, r[0], style(22, '#e3f2fd', { align: 'left' })).setOrigin(0, 0.5).setDepth(D), 500);
+        fit(this.add.text(552, 1752 + i * 46, r[1], style(22, '#e3f2fd', { align: 'left' })).setOrigin(0, 0.5).setDepth(D), 500);
       });
       this.ticker = this.add.text(W, 1888, ROUTE_TEXT, style(19, '#ffe082', { align: 'left' })).setOrigin(0, 0.5).setDepth(D);
 
@@ -714,6 +735,7 @@
         if (e.key === 'd' || e.key === 'D' || e.key === '`') return this.toggleDebug();
         if (e.key === 'R' && e.shiftKey) return this.sim('R');
         if (e.key === 'm' || e.key === 'M') return this.sim('m');
+        if (e.key === 'r') return this.sim('r');
         if (/^[0-9]$/.test(e.key)) this.sim(e.key);
       });
       this.input.on('pointerdown', () => sfx.resume());
@@ -813,6 +835,7 @@
       if (dest === -1) dest = this.randomDest();
       if (this.redat === user) { this.popup(this.doorWorld(), STOPS[dest].am + '! ' + STOPS[dest].en + '!', '#b2ff59', 40); return; }
       const seat = this.seatOfUser(user.id);
+      if (seat && seat.occupant.throne) { this.popup(this.seatWorld(seat), `${STOPS[dest].am}! 👑`, '#ffd54f', 30); return; } // thrones ride all session
       if (seat) {
         if (dest !== seat.occupant.dest) { const p = seat.occupant; p.dest = dest; p.maxLegs = p.legs + this.legsTo(dest) + 1; this.renderSeat(seat); this.popup(this.seatWorld(seat), '→ ' + STOPS[dest].en, hex(STOPS[dest].color), 28); }
         return;
@@ -841,7 +864,7 @@
 
     onFollow(user) {
       user.score += CONFIG.followBonus;
-      this.toast(`➕ ${trunc(user.name, 14)} followed! +${CONFIG.followBonus}`, '#80d8ff', 32);
+      this.toast(`➕ ${trunc(user.name, 14)} followed! +${CONFIG.followBonus} ⭐`, '#80d8ff', 32);
       const seat = this.seatOfUser(user.id);
       if (seat || this.redat === user) return;
       this.removeFromQueue(user);
@@ -849,24 +872,54 @@
     }
 
     onGift(user, ev) {
-      const count = Math.max(1, ev.count | 0), diamonds = Math.max(1, ev.diamonds | 0);
-      user.gifted += diamonds * count;
-      user.score += diamonds * count * CONFIG.giftPointsPerDiamond;
+      const count = Math.max(1, ev.count | 0), diamonds = Math.max(1, ev.diamonds | 0), total = diamonds * count;
+      // Gifts count only toward 💎 (gifter ladder, front seats, community goal), never toward ⭐ rider points.
+      user.gifted += total; user.giftAt = this.t;
       sfx.coin();
-      const name = String(ev.gift || 'Gift'), lname = name.toLowerCase();
+      const name = String(ev.gift || 'Gift');
 
-      if (CONFIG.redatGifts.includes(lname)) { this.setRedat(user, `${name} claims the door!`); return; }
-      if (ev.tier === 'large') { this.setRedat(user, 'Crowned by Full Contract 👑'); this.startContract(user, name); return; }
-      if (!this.redat || (this.redat !== user && user.gifted > this.redat.gifted)) this.setRedat(user, `Top gifter · ${fmt(user.gifted)} 💎`);
-
-      if (ev.tier === 'medium') {
-        this.banner(`🚨 ${name.toUpperCase()}!`, `${trunc(user.name, 16)} called the Trafik!`, 0xd50000, 1800);
-        if (this.redat !== user) this.giftSeat(user);
-        this.startTrafik(user);
-      } else {
-        this.toast(`🌹 ${trunc(user.name, 14)} · ${name}${count > 1 ? ' x' + count : ''}`, '#ff80ab', 34);
-        if (this.redat !== user) this.giftSeat(user);
+      // any gift buys the Redat off door duty
+      if (this.redat === user) {
+        this.redat = null; this.renderRedat();
+        this.toast(`🎁 ${trunc(user.name, 12)} bought their way off the door!`, '#b2ff59', 30);
       }
+      this.syncThrones(true);
+      const seatGifter = () => { const s = this.seatOfUser(user.id); if (!(s && s.occupant.throne)) this.giftSeat(user); };
+
+      if (ev.tier === 'large') {
+        this.startContract(user, name);
+        seatGifter();
+      } else {
+        if (this.contractT > 0) { // the whole chat can keep a Contract going
+          this.contractT = Math.min(CONFIG.contractMax, this.contractT + CONFIG.contractGiftExtend);
+          this.toast(`👑 +${CONFIG.contractGiftExtend}s Contract · thanks ${trunc(user.name, 12)}!`, '#ffd54f', 28);
+        }
+        if (ev.tier === 'medium') {
+          this.banner(`🚨 ${name.toUpperCase()}!`, `${trunc(user.name, 16)} called the Trafik!`, 0xd50000, 1800);
+          seatGifter();
+          this.startTrafik(user);
+        } else {
+          this.toast(`🌹 ${trunc(user.name, 14)} · ${name}${count > 1 ? ' x' + count : ''}`, '#ff80ab', 34);
+          if (CONFIG.trafikBribe && this.trafikActive() && this.terfCount() > 0) this.resolveTrafik(false, false, user, name);
+          seatGifter();
+        }
+      }
+      this.addToGoal(total);
+    }
+
+    // Everyone's 💎 fill one shared goal. Reaching it throws a TURBO party for the whole bus.
+    addToGoal(n) {
+      const g = this.goal;
+      g.have += n;
+      if (g.have < g.at) return;
+      g.have -= g.at;
+      g.at = Math.round(g.at * CONFIG.goalGrowth / 50) * 50;
+      g.have = Math.min(g.have, Math.floor(g.at / 2)); // one huge gift completes one goal, not several
+      this.banner('🎉 GIFT GOAL! ግብ ተሳካ!', `Everyone on board +${CONFIG.goalBonus} ⭐ · TURBO!`, 0x0091ea, 2400);
+      this.fxConfetti.explode(120, 540, 900);
+      sfx.fanfare();
+      this.seats.forEach(s => { const p = s.occupant; if (p && !p.throne) { p.user.score += CONFIG.goalBonus; this.popup(this.seatWorld(s), `+${CONFIG.goalBonus}⭐`, '#80d8ff', 24); } });
+      if (this.turboT <= 0) this.startTurbo(); else this.turboT = CONFIG.turboSeconds;
     }
 
     // ================================================== Seats =============
@@ -887,8 +940,9 @@
       if (!show) return;
       v.av.setTexture(this.avatarKey(p.user)).setDisplaySize(v.size, v.size);
       v.name.setText(trunc(p.user.name, 10));
-      v.dest.setText('▸' + STOPS[p.dest].short).setColor(hex(STOPS[p.dest].color));
-      v.lock.setVisible(!!p.locked);
+      if (p.throne) v.dest.setText(`${s.id === 'F1' ? '👑' : '🥈'} ${fmt(p.user.gifted)} 💎`).setColor(s.id === 'F1' ? '#ffd54f' : '#eceff1');
+      else v.dest.setText('▸' + STOPS[p.dest].short).setColor(hex(STOPS[p.dest].color));
+      v.lock.setVisible(!!p.locked && !p.throne);
     }
     renderAllSeats() { this.seats.forEach(s => this.renderSeat(s)); }
 
@@ -911,7 +965,8 @@
     }
 
     boardPassenger(user, dest, seat, opts = {}) {
-      const p = { user, dest, seat, locked: !!opts.locked, legs: 0, maxLegs: this.legsTo(dest) + 1, arriving: true };
+      const throne = !!opts.throne;
+      const p = { user, dest, seat, locked: !!opts.locked || throne, throne, legs: 0, maxLegs: throne ? Infinity : this.legsTo(dest) + 1, arriving: true };
       seat.occupant = p;
       this.renderSeat(seat);
       if (seat.id === 'BKT') this.updateBackBench();
@@ -925,6 +980,7 @@
           this.tweens.add({ targets: seat.view.c, scale: { from: 1.35, to: 1 }, duration: 280, ease: 'Back.Out' });
           if (seat.type === 'terf') this.popup(this.seatWorld(seat), 'ትርፍ! Squeeze in!', '#ff8a65', 26);
           else if (seat.type === 'battery') this.popup(this.seatWorld(seat), '🔋 Battery seat!', '#80deea', 26);
+          if (p.throne) { this.fxConfetti.explode(30, this.seatWorld(seat).x, this.seatWorld(seat).y); return; }
           if (p.locked) this.popup(this.seatWorld(seat), '🔒 LOCKED', '#ffd54f', 24, 0.35);
           this.collectFare(p);
           if (this.seatedCount() === this.seats.length && this.redat && this.t - (this.lastFullCall || 0) > 20) { this.lastFullCall = this.t; this.popup(this.doorWorld(), 'ሞልቷል! FULL!', '#b2ff59', 40); }
@@ -954,8 +1010,8 @@
       this.vacate(seat);
       if (atDest) {
         const bonus = Math.round(CONFIG.destBonus * SEAT_STYLE[seat.type].mult * this.fareMult());
-        p.user.score += bonus; this.bank += bonus;
-        this.popup(from, `ወራጅ! +${bonus}`, '#b9f6ca', 28);
+        p.user.score += bonus;
+        this.popup(from, `ወራጅ! +${bonus}⭐`, '#b9f6ca', 28);
       }
       const door = this.doorWorld();
       this.flyAvatar(p.user, from, { x: door.x + 120, y: door.y + rand(200, 500) }, { via: door, fade: true });
@@ -975,40 +1031,132 @@
       return terf.length ? pick(terf) : plain.length ? pick(plain) : c.length ? pick(c) : null;
     }
 
-    // Small gift: "Terf squeeze / Seat steal" — board now (bumping someone if full) and lock the seat.
-    giftSeat(user) {
+    // Gift (or Rider of the Round): board now, bumping someone if full, and lock the seat.
+    // The bumped rider is sent to the door: door duty is the price of not having a locked seat.
+    giftSeat(user, from = null) {
       const cur = this.seatOfUser(user.id);
       if (cur) {
         const p = cur.occupant;
+        if (p.throne) return;
         p.locked = true;
         let better = null;
-        if (cur.type !== 'front') better = this.freeSeat(['F1', 'F2']);
-        if (!better && cur.type === 'terf') better = this.freeSeat([...STANDARD_IDS, 'BAT']);
+        if (cur.type === 'standard') better = this.freeSeat(['BAT']);
+        if (cur.type === 'terf') better = this.freeSeat(['BAT', ...STANDARD_IDS]);
         if (better && !p.arriving) this.moveSeat(p, cur, better);
         else this.renderSeat(cur);
         this.popup(this.seatWorld(better || cur), '🔒 SEAT LOCKED', '#ffd54f', 28);
         return;
       }
+      if (this.redat === user) { this.redat = null; this.renderRedat(); }
       this.removeFromQueue(user);
       let seat = this.freeSeat(ORDER_GIFT);
-      if (!seat) { const v = this.pickVictim(); if (v) { seat = v.seat; this.bumpPassenger(v); } }
-      if (seat) this.boardPassenger(user, this.randomDest(), seat, { from: { x: W + 60, y: this.doorWorld().y }, locked: true });
+      if (!seat) {
+        const v = this.pickVictim();
+        if (v) { seat = v.seat; this.bumpToDoor(v, `${trunc(user.name, 10)} took the seat`); }
+      }
+      if (seat) this.boardPassenger(user, this.randomDest(), seat, { from: from || { x: W + 60, y: this.doorWorld().y }, locked: true });
       else this.enqueue({ user, dest: this.randomDest() }, true);
     }
 
+    // ================================================== Front seats (💎 thrones) ====
+    throneUser(id) { const p = this.seatById[id].occupant; return p && p.throne ? p.user : null; }
+
+    // Ranked by session 💎. On a tie the current holder keeps the seat: taking it needs strictly more.
+    rankGifters() {
+      const f1 = this.throneUser('F1'), f2 = this.throneUser('F2');
+      const inc = u => (u === f1 ? 2 : u === f2 ? 1 : 0);
+      return [...this.users.values()].filter(u => u.gifted > 0)
+        .sort((a, b) => (b.gifted - a.gifted) || (inc(b) - inc(a)) || ((a.giftAt || 0) - (b.giftAt || 0)));
+    }
+
+    // Take a user out of wherever they are (seat, queue, door) and return where they were on screen.
+    liftUser(u) {
+      const s = this.seatOfUser(u.id);
+      if (s) { const pos = this.seatWorld(s); this.vacate(s); return pos; }
+      const qi = this.queue.findIndex(q => q.user === u);
+      if (qi >= 0) { const pos = this.queueSlotPos(qi); this.removeFromQueue(u); return pos; }
+      if (this.redat === u) { this.redat = null; this.renderRedat(); return this.doorWorld(); }
+      return { x: W + 60, y: this.doorWorld().y };
+    }
+
+    // Put the top 2 gifters in the front seats (window = #1, next to the driver = #2).
+    syncThrones(announce = true) {
+      const [a = null, b = null] = this.rankGifters();
+      const want = { F1: a, F2: b }, cur = { F1: this.throneUser('F1'), F2: this.throneUser('F2') };
+      if (want.F1 === cur.F1 && want.F2 === cur.F2) { THRONE_IDS.forEach(id => this.seatById[id].occupant && this.renderSeat(this.seatById[id])); return; }
+      const from = new Map();
+      for (const id of THRONE_IDS) { const s = this.seatById[id]; if (s.occupant) { from.set(s.occupant.user, this.seatWorld(s)); this.vacate(s); } }
+      // lift the new top 2 out first, so a demoted gifter can't bump them out of their old seat
+      for (const u of [want.F1, want.F2]) if (u && !from.has(u)) from.set(u, this.liftUser(u));
+      // whoever dropped out of the top 2 gets a normal locked seat
+      for (const u of [cur.F1, cur.F2]) {
+        if (!u || u === want.F1 || u === want.F2) continue;
+        const pos = from.get(u);
+        if (announce) this.popup(pos, 'DETHRONED 😱', '#ff8a80', 30);
+        this.giftSeat(u, pos);
+      }
+      for (const id of THRONE_IDS) {
+        const u = want[id];
+        if (!u) continue;
+        this.boardPassenger(u, null, this.seatById[id], { from: from.get(u), throne: true });
+        if (u !== cur[id]) this.throneSince[id] = this.t;
+      }
+      if (!announce) return;
+      if (want.F1 && want.F1 !== cur.F1) {
+        const sub = cur.F1 && cur.F1 !== want.F1 ? `${trunc(want.F1.name, 12)} stole it from ${trunc(cur.F1.name, 10)}!` : `${trunc(want.F1.name, 14)} · ${fmt(want.F1.gifted)} 💎`;
+        this.banner('👑 #1 · WINDOW SEAT', sub, 0xff8f00, 2400);
+        sfx.fanfare(); this.cameras.main.shake(250, 0.005);
+      } else if (want.F2 && want.F2 !== cur.F2) {
+        this.toast(`🥈 ${trunc(want.F2.name, 12)} takes the seat by the driver · ${fmt(want.F2.gifted)} 💎`, '#eceff1', 30);
+        sfx.horn();
+      }
+    }
+
     // ================================================== Redat ============
+    // Door duty is the chore nobody wants: hanging out of the door, shouting stops, for a tiny wage.
+    // Who gets it: the latest rider bumped out of their seat, the first Terf rider the Trafik catches,
+    // or (when the door is empty) a random unlocked rider drafted at a stop. Gifters are never drafted,
+    // and any gift buys you off the door. After a few stops the shift ends and the Redat boards first.
+    canDraft(u) { return !!u && u.gifted <= 0 && !u.shield; }
+
     setRedat(user, why) {
-      if (this.redat === user) { this.popup(this.doorWorld(), why, '#b2ff59', 26); return; }
+      if (this.redat === user) return;
       const s = this.seatOfUser(user.id);
       if (s) this.vacate(s);
       this.removeFromQueue(user);
       const old = this.redat;
-      this.redat = user;
+      this.redat = user; this.redatStops = 0;
       this.renderRedat();
-      this.banner('ረዳት NEW REDAT', `${trunc(user.name, 16)} · ${why}`, 0x33691e, 2200);
-      { const d = this.doorWorld(); this.fxConfetti.explode(40, d.x, d.y); }
-      sfx.horn();
-      if (old) { this.popup(this.doorWorld(), `${trunc(old.name, 12)} → passenger`, '#ccff90', 24, 0.4); this.enqueue({ user: old, dest: this.randomDest() }, true); }
+      this.banner('🚪 ረዳት DOOR DUTY 😩', `${trunc(user.name, 16)} · ${why}`, 0x455a64, 1800);
+      sfx.fail();
+      if (old) this.releaseRedat(old, 'replaced');
+    }
+
+    // old Redat goes back to being a passenger at the front of the queue
+    releaseRedat(u, why) {
+      if (this.redat === u) { this.redat = null; this.renderRedat(); }
+      const pay = why === 'shift' ? CONFIG.redatShiftPay : 0;
+      u.score += pay;
+      this.popup(this.doorWorld(), `${trunc(u.name, 10)} is free!${pay ? ` +${pay}⭐` : ''}`, '#ccff90', 26, 0.4);
+      this.enqueue({ user: u, dest: this.randomDest() }, true);
+    }
+
+    draftRedat() {
+      const c = this.seats.filter(s => s.occupant && !s.occupant.locked && !s.occupant.arriving && this.canDraft(s.occupant.user)).map(s => s.occupant);
+      if (this.seatedCount() < CONFIG.redatDraftMin || !c.length) return;
+      const terf = c.filter(p => p.seat.type === 'terf');
+      const p = pick(terf.length ? terf : c);
+      this.setRedat(p.user, 'drafted to work the door! (gift = escape)');
+    }
+
+    // a seat steal: the victim is thrown out to the door, or back to the queue if they can't be drafted
+    bumpToDoor(p, why) {
+      if (!this.canDraft(p.user)) { this.bumpPassenger(p); return; }
+      const seat = p.seat, from = this.seatWorld(seat);
+      this.vacate(seat);
+      this.popup(from, 'BUMPED! 😱', '#ff5252', 30);
+      this.flyAvatar(p.user, from, this.doorWorld(), {});
+      this.setRedat(p.user, `${why} · now on door duty`);
     }
 
     renderRedat() {
@@ -1016,19 +1164,38 @@
       this.wy.c.setVisible(!!u); this.wy.ph.setVisible(!u);
       if (!u) return;
       this.wy.av.setTexture(this.avatarKey(u)).setDisplaySize(this.wy.size, this.wy.size);
-      this.wy.name.setText(trunc(u.name, 8)).setY(this.wy.size / 2 + 16);
-      this.wy.dest.setText(this.contractUser === u && this.contractT > 0 ? '👑' : '').setFontSize(34).setY(-this.wy.size / 2 - 40);
-      this.wy.cut.setText(`${Math.round(CONFIG.redatCut * 100)}% cut`);
+      this.wy.name.setText(trunc(u.name, 8)).setY(this.wy.size / 2 + 14);
+      this.wy.dest.setText('');
+      this.renderRedatShift();
+    }
+    renderRedatShift() {
+      if (!this.redat) return;
+      const left = Math.max(1, CONFIG.redatShiftStops - this.redatStops);
+      this.wy.cut.setText(`door duty 😩\n${left} stop${left > 1 ? 's' : ''} left`).setY(this.wy.size / 2 + 30);
     }
 
+    // Every stop ridden earns ⭐ (seat mult x hype/turbo/contract). The front seats are status, not ⭐.
     collectFare(p) {
+      if (p.throne) return;
       const fare = Math.max(1, Math.round(CONFIG.baseFare * SEAT_STYLE[p.seat.type].mult * this.fareMult()));
-      p.user.score += fare; this.bank += fare;
+      p.user.score += fare;
       const pos = this.seatWorld(p.seat);
-      this.popup(pos, `+${fare}`, this.contractT > 0 ? '#ffd700' : '#ffe082', 26);
+      this.popup(pos, `+${fare}⭐`, this.contractT > 0 ? '#ffd700' : '#ffe082', 26);
       this.fxCoins.explode(3, pos.x, pos.y);
-      if (this.redat && this.redat !== p.user) this.redat.score += Math.max(1, Math.round(fare * CONFIG.redatCut));
       sfx.coin();
+    }
+
+    // Every 10 minutes the best ⭐ rider who is still around wins a locked seat (immune to bumps & door duty).
+    riderOfRound() {
+      const here = new Set([...this.seats.filter(s => s.occupant && !s.occupant.throne).map(s => s.occupant.user), ...this.queue.map(q => q.user), this.redat].filter(Boolean));
+      const best = [...here].filter(u => u.score > 0).sort((a, b) => b.score - a.score)[0];
+      if (!best) return false;
+      best.score += CONFIG.riderRoundBonus; best.shield = true;
+      this.banner('🛡️ RIDER OF THE ROUND', `${trunc(best.name, 14)} · ${fmt(best.score)} ⭐ · locked seat +${CONFIG.riderRoundBonus}⭐`, 0x2e7d32, 2400);
+      sfx.fanfare();
+      const from = this.redat === best ? this.doorWorld() : null;
+      this.giftSeat(best, from);
+      return true;
     }
 
     // ================================================== Route =============
@@ -1039,18 +1206,29 @@
       if (this.stopIdx === STOPS.length - 1) this.dir = -1; else if (this.stopIdx === 0) this.dir = 1;
       const s = STOPS[this.stopIdx];
       this.stopT = CONFIG.stopSeconds; this.legProgress = 0; this.armSignaled = false;
-      this.banner(`🚏 ${s.en.toUpperCase()} · ${s.am}`, 'ወራጅ አለ? Anyone getting off?', s.color, 2000);
+      this.banner(`🚏 ${s.en.toUpperCase()} · ${s.am}`, this.redat ? `ረዳት ${trunc(this.redat.name, 12)}: ወራጅ አለ? Anyone off?` : 'ወራጅ አለ? Anyone getting off?', s.color, 2000);
       sfx.horn();
       const leaving = [];
       for (const seat of this.seats) {
         const p = seat.occupant;
-        if (!p || p.arriving) continue;
+        if (!p || p.arriving || p.throne) continue;
         p.legs++;
         if (p.dest === this.stopIdx || p.legs >= p.maxLegs) leaving.push(p);
       }
       leaving.forEach((p, i) => this.time.delayedCall(400 + i * 600, () => this.alight(p, p.dest === this.stopIdx)));
       this.time.delayedCall(1500 + leaving.length * 600, () => this.seats.forEach(seat => { const p = seat.occupant; if (p && !p.arriving && !leaving.includes(p)) this.collectFare(p); }));
       if (this.redat) this.time.delayedCall(1000, () => this.popup(this.doorWorld(), `${s.am}! ${s.en}!`, '#b2ff59', 40));
+      // door duty: pay the wage, end the shift, or draft someone for an empty door
+      this.time.delayedCall(2200 + leaving.length * 600, () => {
+        const r = this.redat;
+        if (r) {
+          r.score += CONFIG.redatWage; this.redatStops++;
+          this.popup({ x: this.doorWorld().x, y: this.doorWorld().y + 60 }, `+${CONFIG.redatWage}⭐ wage`, '#cfd8dc', 22);
+          if (this.redatStops >= CONFIG.redatShiftStops) { this.toast(`🚪 ${trunc(r.name, 12)}'s shift is over!`, '#ccff90', 30); this.releaseRedat(r, 'shift'); }
+          else this.renderRedatShift();
+        }
+        if (!this.redat) this.draftRedat();
+      });
     }
 
     depart() { sfx.horn(); this.popup({ x: BUS_X, y: BUS_Y - BUS_H / 2 * BUS_S - 20 }, 'እንሂድ! Let\'s go!', '#ffffff', 30); }
@@ -1075,7 +1253,7 @@
     // ================================================== Hype / events =====
     startTurbo() {
       this.turboT = CONFIG.turboSeconds; this.hype = 100;
-      this.banner('⚡ TURBO!', 'Redat Hype MAX · faster & 2x ETB', 0xff6d00, 1800);
+      this.banner('⚡ TURBO!', 'Hype MAX · faster & 2x ⭐', 0xff6d00, 1800);
       sfx.whoosh();
       this.tweens.add({ targets: this.speedlines, alpha: 0.55, duration: 400 });
       this.cameras.main.shake(250, 0.004);
@@ -1085,7 +1263,6 @@
 
     startTrafik(user) {
       if (this.contractT > 0) {
-        user.score += 20;
         this.toast('👮 Contract taxi — Trafik waves us through!', '#ffd54f', 30);
         return;
       }
@@ -1128,7 +1305,7 @@
 
     trafikTarget() { return CONFIG.trafikBaseLikes + CONFIG.trafikLikesPerTerf * this.terfCount(); }
 
-    resolveTrafik(escapedByTurbo = false, waved = false) {
+    resolveTrafik(escapedByTurbo = false, waved = false, briber = null, giftName = '') {
       const tr = this.trafik;
       if (!tr || tr.phase === 'done') return;
       tr.phase = 'done';
@@ -1137,26 +1314,33 @@
       if (waved) {
         this.toast('👮 Contract! Trafik salutes the boss', '#ffd54f', 30);
         this.officerExit('aside', 'ኮንትራት? Go ahead, boss! 🫡');
+      } else if (briber) {
+        this.banner('ጉቦ! BRIBED 🌹', `${trunc(briber.name, 14)} slipped the officer a ${trunc(giftName, 12)}`, 0x6a1b9a, 2000);
+        terf.forEach(p => { p.user.score += 15; this.popup(this.seatWorld(p.seat), '+15⭐ 😅', '#b9f6ca', 26); });
+        sfx.coin(); sfx.horn();
+        this.officerExit('aside', 'እሺ... I saw nothing 🙈');
       } else if (escapedByTurbo || (terf.length && tr.likes >= this.trafikTarget())) {
         this.banner('ቀጥል! ESCAPED!', escapedByTurbo ? 'TURBO! The taxi zoomed past the Trafik ⚡' : 'Likes hid the Terf riders 🙈', 0x00c853, 2000);
-        terf.forEach(p => { p.user.score += 15; this.popup(this.seatWorld(p.seat), '+15 😅', '#b9f6ca', 26); });
-        tr.user.score += 10;
+        terf.forEach(p => { p.user.score += 15; this.popup(this.seatWorld(p.seat), '+15⭐ 😅', '#b9f6ca', 26); });
         sfx.fanfare(); sfx.horn();
         this.officerExit('fall', 'ቁም!! Wait— WHOA!');
       } else if (terf.length) {
-        const fine = CONFIG.trafikFinePerTerf * terf.length;
-        this.bank = Math.max(0, this.bank - fine);
-        tr.user.score += fine;
-        this.banner('🚨 CAUGHT! ቅጣት', `${terf.length} Terf rider${terf.length > 1 ? 's' : ''} kicked off · -${fine} ETB fine`, 0xd50000, 2400);
+        const fine = CONFIG.trafikFinePerTerf;
+        this.banner('🚨 CAUGHT! ቅጣት', `${terf.length} Terf rider${terf.length > 1 ? 's' : ''} kicked off · -${fine} ⭐ each`, 0xd50000, 2400);
         this.cameras.main.shake(450, 0.012);
         sfx.whistle(); sfx.fail();
         this.officerExit('aside', 'ቅጣት! 🧾 Pay the fine!');
-        terf.forEach((p, i) => this.time.delayedCall(i * 200, () => { p.user.score = Math.max(0, p.user.score - 10); if (p.seat.occupant === p) this.bumpPassenger(p, true, 'ቅጣት! Kicked off 👮'); }));
+        const toDoor = terf.find(p => this.canDraft(p.user)); // the officer makes one of them the Redat
+        terf.forEach((p, i) => this.time.delayedCall(i * 200, () => {
+          p.user.score = Math.max(0, p.user.score - fine);
+          if (p.seat.occupant !== p) return;
+          if (p === toDoor) this.bumpToDoor(p, 'caught by the Trafik');
+          else this.bumpPassenger(p, true, 'ቅጣት! Kicked off 👮');
+        }));
         this.terfBlockT = 10; // Trafik is watching: no Terf boarding for a while
       } else {
-        this.banner('✅ CLEAN INSPECTION', 'No Terf on board — everyone +5', 0x2e7d32, 1800);
-        this.seats.forEach(s => { if (s.occupant) s.occupant.user.score += 5; });
-        tr.user.score += 10;
+        this.banner('✅ CLEAN INSPECTION', 'No Terf on board — everyone +5 ⭐', 0x2e7d32, 1800);
+        this.seats.forEach(s => { if (s.occupant && !s.occupant.throne) s.occupant.user.score += 5; });
         sfx.coin();
         this.officerExit('aside', 'መልካም ጉዞ! Safe trip! 👍');
       }
@@ -1170,7 +1354,7 @@
       const fresh = this.contractT <= 0;
       this.contractT = Math.min(CONFIG.contractMax, this.contractT + (fresh ? CONFIG.contractSeconds : CONFIG.contractExtend));
       this.contractUser = user;
-      this.banner('👑 ኮንትራት FULL CONTRACT', `${trunc(user.name, 16)} hired the whole taxi · 3x FARE`, 0xffab00, 2800);
+      this.banner('👑 ኮንትራት FULL CONTRACT', `${trunc(user.name, 16)} hired the whole taxi · 3x ⭐`, 0xffab00, 2800);
       this.fxConfetti.explode(120, 540, 900);
       this.cameras.main.shake(350, 0.008);
       sfx.fanfare(); sfx.horn();
@@ -1247,11 +1431,12 @@
       const pos = this.stopIdx + (this.nextIdx() - this.stopIdx) * frac;
       this.routeMarker.setX(340 + pos * (400 / (STOPS.length - 1)));
       this.routeDots.forEach((d, i) => d.setFillStyle(i === this.stopIdx ? 0xffffff : i === this.nextIdx() ? 0xfdd835 : 0xbbdefb).setRadius(i === this.nextIdx() ? 5 : 3.5));
-      this.bankText.setText('💰 ' + fmt(this.bank));
+      this.goalText.setText(`💎 ${fmt(this.goal.have)} / ${fmt(this.goal.at)}`);
+      this.goalFill.setScale(Math.min(1, this.goal.have / this.goal.at), 1);
       const turbo = this.turboT > 0;
       this.hypeFill.setScale(this.hype / 100, 1).setFillStyle(turbo ? (Math.sin(this.t * 20) > 0 ? 0xffea00 : 0xff6d00) : 0xff4081);
-      this.hypeLabel.setText(turbo ? `⚡ TURBO! ${Math.ceil(this.turboT)}s` : '❤️ REDAT HYPE');
-      this.hypeMult.setText(`x${this.fareMult().toFixed(2)} ETB`);
+      this.hypeLabel.setText(turbo ? `⚡ TURBO! ${Math.ceil(this.turboT)}s` : '❤️ HYPE');
+      this.hypeMult.setText(`x${this.fareMult().toFixed(2)} ⭐`);
       const terf = this.terfCount();
       this.terfText.setText(terf ? `⚠ ትርፍ TERF ${terf}/4` : 'ትርፍ TERF 0/4');
       this.terfBox.setFillStyle(terf ? (Math.sin(this.t * 8) > 0 ? 0xb71c1c : 0x4a0d0d) : 0x263238);
@@ -1273,7 +1458,7 @@
         rib = terf ? `🚨 TRAFIK ${Math.ceil(this.trafik.t)}s · HIDE THE TERF! ❤️ ${Math.min(this.trafik.likes, tgt)}/${tgt} likes` : `🚨 TRAFIK CHECKPOINT ${Math.ceil(this.trafik.t)}s · no Terf on board 👍`;
         this.escFill.setScale(terf ? Math.min(1, this.trafik.likes / tgt) : 1, 1);
       } else if (this.contractT > 0 && this.contractUser) {
-        rib = `👑 ኮንትራት CONTRACT · ${trunc(this.contractUser.name, 14)} · 3x FARE · ${Math.ceil(this.contractT)}s`; ribCol = 0xff8f00;
+        rib = `👑 ኮንትራት CONTRACT · ${trunc(this.contractUser.name, 14)} · 3x ⭐ · ${Math.ceil(this.contractT)}s`; ribCol = 0xff8f00;
       }
       const showEsc = !!(this.trafikActive());
       this.ribbonBg.setVisible(!!rib).setFillStyle(ribCol, 0.92);
@@ -1282,33 +1467,71 @@
     }
 
     updateLeaderboard() {
-      const top = [...this.users.values()].filter(u => u.score > 0).sort((a, b) => b.score - a.score).slice(0, this.lbRows.length);
-      const medals = ['🥇', '🥈', '🥉', '4.', '5.', '6.'];
-      this.lbRows.forEach((r, i) => {
-        const u = top[i];
-        r.name.setText(u ? `${medals[i]} ${trunc(u.name, 11)}${u === this.redat ? ' ⓦ' : ''}` : '');
-        r.score.setText(u ? `${fmt(u.score)} ETB` : '');
+      const users = [...this.users.values()], medals = ['🥇', '🥈', '🥉'];
+      const gifters = this.rankGifters();
+      const riders = users.filter(u => u.score > 0).sort((a, b) => b.score - a.score);
+      const f1 = this.throneUser('F1');
+      this.lbGift.forEach((row, i) => {
+        const u = gifters[i], seat = i === 0 ? '👑 ' : i === 1 ? '🥈 ' : '';
+        row.name.setText(u ? `${medals[i]} ${trunc(u.name, 11)}` : '').setColor(u && i < 2 ? '#ffd54f' : '#ffffff');
+        row.score.setText(u ? `${seat}${fmt(u.gifted)} 💎` : '');
       });
+      this.lbRide.forEach((row, i) => {
+        const u = riders[i];
+        row.name.setText(u ? `${medals[i]} ${trunc(u.name, 11)}` : '');
+        row.score.setText(u ? `${fmt(u.score)} ⭐` : '');
+      });
+      // one price anyone can aim for: what it takes to steal the window seat
+      let steal = '🎁 Any gift = 👑 window seat!';
+      if (f1) {
+        const held = Math.max(0, this.t - this.throneSince.F1), mm = Math.floor(held / 60), ss = String(Math.floor(held % 60)).padStart(2, '0');
+        steal = `🎁 ${fmt(f1.gifted + 1)} 💎 steals the 👑\n${trunc(f1.name, 10)} held it ${mm}:${ss}`;
+      }
+      this.lbSteal.setText(steal);
+      this.lbSteal.setScale(Math.min(1, 240 / Math.max(1, this.lbSteal.width)));
+      const r = Math.max(0, this.timers.round), rm = Math.floor(r / 60), rs = String(Math.floor(r % 60)).padStart(2, '0');
+      this.lbRound.setText(`🛡️ Rider of the round in ${rm}:${rs}`);
+      this.lbRound.setScale(Math.min(1, 240 / Math.max(1, this.lbRound.width)));
+      THRONE_IDS.forEach(id => { const s = this.seatById[id]; if (s.occupant) this.renderSeat(s); });
     }
 
     // ================================================== Persistence =======
+    // `score` is ⭐ (riding), `gifted` is 💎 (this session). A save older than sessionGapHours
+    // is a previous stream, so it is ignored: every stream starts with free front seats.
     loadSave() {
       try {
-        const s = JSON.parse(localStorage.getItem('addisTaxiRush.v1') || 'null');
-        if (!s) return;
-        this.bank = s.bank || 0;
-        (s.users || []).forEach(u => this.users.set(u.id, { id: u.id, name: u.name, avatar: u.avatar || '', score: u.score || 0, gifted: u.gifted || 0, lastCmd: -Infinity, likeAcc: 0 }));
+        const s = JSON.parse(localStorage.getItem('addisTaxiRush.v3') || 'null');
+        if (!s || !(Date.now() - (Number(s.savedAt) || 0) < CONFIG.sessionGapHours * 3600e3)) return;
+        if (s.goal && s.goal.at > 0) this.goal = { have: Number(s.goal.have) || 0, at: Number(s.goal.at) };
+        (s.users || []).forEach(u => {
+          if (!u || u.id == null) return;
+          const id = String(u.id);
+          this.users.set(id, { id, name: u.name || id, avatar: u.avatar || '', score: Number(u.score) || 0, gifted: Number(u.gifted) || 0, lastCmd: -Infinity, likeAcc: 0 });
+        });
       } catch { /* corrupted save: start fresh */ }
     }
     save() {
       try {
-        const users = [...this.users.values()].sort((a, b) => b.score - a.score).slice(0, 100).map(({ id, name, avatar, score, gifted }) => ({ id, name, avatar, score, gifted }));
-        localStorage.setItem('addisTaxiRush.v1', JSON.stringify({ bank: this.bank, users }));
+        const all = [...this.users.values()];
+        const keep = new Set(all.filter(u => u.score > 0).sort((a, b) => b.score - a.score).slice(0, 100));
+        all.filter(u => u.gifted > 0).sort((a, b) => b.gifted - a.gifted).slice(0, 50).forEach(u => keep.add(u)); // never lose a top gifter
+        const users = [...keep].map(({ id, name, avatar, score, gifted }) => ({ id, name, avatar, score, gifted }));
+        localStorage.setItem('addisTaxiRush.v3', JSON.stringify({ savedAt: Date.now(), goal: this.goal, users }));
       } catch { /* storage full or disabled */ }
     }
     resetScores() {
-      this.users.forEach(u => { u.score = 0; u.gifted = 0; });
-      this.bank = 0; this.save(); this.updateLeaderboard();
+      this.users.forEach(u => { u.score = 0; u.gifted = 0; u.shield = false; });
+      this.goal = { have: 0, at: CONFIG.goalStart };
+      this.timers.round = CONFIG.riderRoundSeconds;
+      // new session: the front seats and the door are free again, their riders go to the front of the queue
+      for (const id of THRONE_IDS) {
+        const s = this.seatById[id], p = s.occupant;
+        if (!p) continue;
+        this.vacate(s);
+        this.enqueue({ user: p.user, dest: this.randomDest() }, true);
+      }
+      if (this.redat) this.releaseRedat(this.redat, 'reset');
+      this.save(); this.updateLeaderboard();
       this.banner('Scores reset', 'New session · አዲስ ጉዞ', 0x455a64, 1400);
     }
 
@@ -1330,7 +1553,8 @@
         case '6': push({ type: 'gift', user: this.simUser(true), gift: pick(['Lion', 'Galaxy']), diamonds: 1000, count: 1, tier: 'large' }); break;
         case '7': push({ type: 'follow', user: this.simUser(true) }); break;
         case '8': for (let i = 0; i < 22; i++) push({ type: 'chat', user: this.simUser(true), comment: pick(cmds) }); break;
-        case '9': push({ type: 'gift', user: this.simUser(true), gift: 'Hand Hearts', diamonds: 100, count: 1, tier: 'medium' }); break;
+        case '9': push({ type: 'gift', user: this.simUser(false), gift: 'Rose', diamonds: 1, count: 15, tier: 'small' }); break; // repeat gifters fight for the front seats
+        case 'r': this.riderOfRound(); break;
         case '0': this.spawnHazard(); break;
         case 'm': this.toast(sfx.toggleMute() ? '🔇 Muted' : '🔊 Sound on', '#ffffff', 30); break;
         case 'R': this.resetScores(); break;
@@ -1470,6 +1694,7 @@
       if ((T.lb -= dt) <= 0) { T.lb = 1; this.updateLeaderboard(); }
       if ((T.rate -= dt) <= 0) { T.rate = 1; this.evRate = this.evCount; this.evCount = 0; }
       if ((T.save -= dt) <= 0) { T.save = 10; this.save(); }
+      if ((T.round -= dt) <= 0) T.round = this.riderOfRound() ? CONFIG.riderRoundSeconds : 60; // nobody around: try again in a minute
       if ((T.prune -= dt) <= 0) { T.prune = 30; this.pruneAvatars(); }
       if ((T.dbg -= dt) <= 0) { T.dbg = 0.5; this.updateDebug(); }
     }

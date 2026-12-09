@@ -15,20 +15,29 @@ public/host.png    (optional) your avatar for the driver seat
 ## Game design
 
 ### Seats (16 passengers + driver + Redat)
-| Slot | Count | Fare mult | Notes |
+| Slot | Count | ⭐ mult | Notes |
 |---|---|---|---|
 | Driver (ሹፌር) | 1 | n/a | Top-left. Shows `public/host.png` if it exists |
-| Front VIP | 2 | **1.5x** | Gifters are seated here first |
-| Battery box (pillow seat) | 1 | **1.3x** | Bounces ("BOING!") on every pothole or speed bump |
+| **👑 Window seat** (front, by the window) | 1 | no ⭐ | **#1 gifter** of the session. Rides all session, shows their 💎 total |
+| **🥈 Driver-side seat** (front, next to the driver) | 1 | no ⭐ | **#2 gifter** of the session |
+| Battery box (pillow seat) | 1 | **1.3x** | Bounces ("BOING!") on every pothole or speed bump. Other gifters get it first |
 | Middle rows | 6 + 3 Terf | 1x | 2 standard seats + 1 fold-down **ትርፍ Terf** jump seat per row |
 | Back bench | 3 + 1 Terf | 1x | When the Terf rider squeezes in, the bench re-spaces from 3 to 4 |
-| **ረዳት Redat** | 1 | **10% cut** | Hangs out of the sliding door, earns 10% of every fare and shouts the stops. About 1.5 s before each stop he leans out and pats the air with his arm ("✋ ቀስ በል! Slow down!") to warn the cars behind that the taxi is pulling over |
+| **🚪 ረዳት Redat** (door duty) | 1 | +3 ⭐ per stop | The seat nobody wants: hangs out of the sliding door and shouts the stops. About 1.5 s before each stop he leans out and pats the air with his arm ("✋ ቀስ በል! Slow down!") to warn the cars behind |
 
-Seats fill in this order for comment riders: standard seats → battery box → front VIP → Terf. Terf is the overload, so it fills last.
+Comment riders fill standard seats → battery box → Terf. Terf is the overload, so it fills last. The front seats are only ever for the top 2 gifters.
 
-### Economy
-- A rider pays the fare when they board and again at every stop: `10 ETB × seat mult × (hype or turbo) × contract`.
-- Riding to the stop you picked pays a **destination bonus** (`ወራጅ!`). Legs take about 40 s at base speed, with a 6 s pause at each stop.
+### Scoring: two numbers, never mixed
+- **⭐ = riding.** Every stop ridden earns `10 ⭐ × seat mult × (hype or turbo) × contract`. Riding to the stop you picked adds a **destination bonus** (`ወራጅ!`). A follow gives 50 ⭐, every 10 likes give 1 ⭐. Gifts never give ⭐, so non-gifters can always win the ⭐ ladder.
+- **💎 = gifting** (diamonds, this session). The top 2 ride in the front seats. On a tie the current holder keeps the seat, so taking it needs strictly more 💎. The leaderboard always shows the price: "🎁 N 💎 steals the 👑" and how long the #1 has held it. When someone is overtaken they're **DETHRONED** to a normal locked seat.
+- **🎯 Community gift goal** (top-right). Everyone's 💎 fill one bar (300, then x1.5 each time). Reaching it gives everyone on board +25 ⭐ and a TURBO.
+- **🛡️ Rider of the round.** Every 10 minutes the best ⭐ rider who is still around (seated, queued or on the door) gets +50 ⭐ and a locked seat that is immune to bumps and door duty.
+- Legs take about 40 s at base speed, with a 6 s pause at each stop.
+
+### 🚪 Door duty (Redat)
+- **Who gets it:** whoever was just **bumped** out of their seat by a gift, the first Terf rider the **Trafik catches**, or, when the door is empty, a random unlocked rider **drafted** at a stop (once at least 4 riders are seated).
+- Gifters and the Rider of the round are never drafted. **Any gift buys you off the door.**
+- The shift lasts 4 stops at 3 ⭐ per stop, plus 20 ⭐ at the end. Then the Redat boards first from the queue. A newly bumped rider replaces the current Redat straight away.
 
 ### Route (Bole ↔ Piyassa)
 The taxi runs the real line end to end, then turns around:
@@ -40,19 +49,18 @@ Bole ቦሌ → Alem Cinema ዓለም ሲኒማ → Japan ጃፓን → Rwanda �
 - `!taxi` gives a ride of 2–6 stops ahead. Naming a stop rides all the way there, so `!piyassa` from Bole is the full 16-stop trip and pays a fare at every stop.
 - The Redat shouts the next stop about half the time.
 - The stop list (names, Amharic spellings, typed aliases) is the `STOPS` array at the top of `public/game.js`.
-- Gifts give 5 points per diamond. A follow gives 50. Every 10 likes give 1.
-- The leaderboard shows the top riders by ETB. Scores are saved to localStorage, so an OBS refresh doesn't wipe them.
+- The leaderboard shows 💎 Top Gifters and ⭐ Top Riders. Scores are saved to localStorage, so an OBS refresh doesn't wipe them. A save older than 3 hours counts as a previous stream and is ignored, so every stream starts with free front seats.
 
 ### Interactions
 | Viewer action | Effect |
 |---|---|
 | `!taxi`, or `!` + any stop: `!bole` `!alem cinema` `!japan` `!mega` `!stadium` `!posta bet` `!tedros` `!piyassa`… Spaces and capitals don't matter; short forms like `!alem`, `!shoa` and `!posta` work. The Amharic name also works on its own, without `!` (ፒያሳ, ስታዲየም…) | The viewer waits in the roadside queue (waving 👋), then boards. Commenting again while seated changes the destination |
-| **Likes** | Fill the **Redat Hype** meter: up to 1.5x speed and 1.5x fare. When it's full (about 200 likes) you get **⚡ TURBO** for 15 s (1.8x speed, 2x fare, speed lines) |
-| **Follow** | Skips to the front of the queue (⭐) and +50 |
-| **Small gift** (Rose…) | **Terf squeeze / seat steal**. The gifter boards immediately. If the bus is full, a random unlocked non-gifter (Terf riders first) is **BUMPED** to the roadside. The gifter's seat is **🔒 locked**. If they were already seated, they get locked and upgraded to VIP |
-| **Medium gift** (Doughnut, Sunglasses…) | **🚨 Trafik checkpoint** (21 s). A big-bellied traffic officer in a light blue uniform and traffic cap walks up in front of the taxi. The taxi brakes to a stop and he chats with the driver in speech bubbles ("መንጃ ፈቃድ? License, please!"). With Terf riders on board you get **"HIDE THE TERF!"**: chat must send `40 + 25×Terf` likes before time runs out to escape. Turbo always escapes. **Escaping** makes the taxi zoom off and **the officer falls over** (💫 ውይ!). **Caught** means each Terf rider pays a 25 ETB fine (the fine goes to the gifter), the Terf riders are kicked to the back of the queue, and Terf boarding is blocked for 10 s. With no Terf on board it's a clean inspection and everyone gets +5. In both cases the officer steps aside to the oncoming lane |
-| **Large gift** (Galaxy, Lion…) | **👑 ኮንትራት Full Contract**. For 60 s (+30 s per extra gift, max 150 s) the minibus turns gold, fares are 3x, speed is 1.25x, potholes are cleared and the Trafik waves you through. The gifter is crowned Redat |
-| **Redat** | The first gifter takes the door. Anyone whose session gift total passes the current Redat's takes it over. *Hand Hearts / Perfume / Hat and Mustache* (or a Large gift) claim it outright. The old Redat goes back to being a passenger at the front of the queue |
+| **Likes** | Fill the **Hype** meter: up to 1.5x speed and 1.5x ⭐. When it's full (about 200 likes) you get **⚡ TURBO** for 15 s (1.8x speed, 2x ⭐, speed lines) |
+| **Follow** | Skips to the front of the queue (⭐) and +50 ⭐ |
+| **Any gift** | Adds 💎 (front seats + community goal). If the gifter is now top 2 they take a front seat; otherwise they board immediately into a **🔒 locked** seat (battery box first). If the bus is full, a random unlocked non-gifter (Terf riders first) is **BUMPED** onto door duty. A gift during a Contract adds +5 s to it. A gift from the Redat frees them from the door |
+| **Small gift** (Rose…) | As above. During a Trafik check with Terf on board it's a **ጉቦ bribe**: the officer "saw nothing" and the Terf riders escape (`CONFIG.trafikBribe`) |
+| **Medium gift** (Doughnut, Sunglasses…) | **🚨 Trafik checkpoint** (21 s). A big-bellied traffic officer in a light blue uniform and traffic cap walks up in front of the taxi. The taxi brakes to a stop and he chats with the driver in speech bubbles ("መንጃ ፈቃድ? License, please!"). With Terf riders on board you get **"HIDE THE TERF!"**: chat must send `40 + 25×Terf` likes before time runs out (or someone bribes with a Rose). Turbo always escapes. **Escaping** makes the taxi zoom off and **the officer falls over** (💫 ውይ!). **Caught** means each Terf rider loses 10 ⭐ and is kicked off (one of them onto door duty), and Terf boarding is blocked for 10 s. With no Terf on board it's a clean inspection and everyone gets +5 ⭐. In both cases the officer steps aside to the oncoming lane |
+| **Large gift** (Galaxy, Lion…) | **👑 ኮንትራት Full Contract**. For 60 s (+30 s per extra large gift, +5 s per other gift, max 150 s) the minibus turns gold, ⭐ are 3x, speed is 1.25x, potholes are cleared and the Trafik waves you through |
 
 ### Pace (slow on purpose)
 The game is tuned so viewers can follow every event, in live mode and in mock mode alike:
@@ -100,12 +108,12 @@ In live mode the bridge retries automatically (10 s → 2 min backoff) if you're
 | `1` | one `!taxi`-style comment | `6` | Lion (Full Contract) |
 | `2` | 6-comment burst | `7` | follow |
 | `3` | 50-like burst | `8` | fill the bus + queue (22 riders → Terf overload) |
-| `4` | Rose (Terf squeeze / steal) | `9` | Hand Hearts (claim Redat) |
+| `4` | Rose (Terf squeeze / steal) | `9` | 15 Roses from a repeat gifter (front-seat fights) |
 | `5` | Doughnut (Trafik checkpoint) | `0` | speed bump |
 | `D` or `` ` `` | toggle debug overlay (FPS, renderer, WS, queue, log, click buttons) | `M` | mute |
-| `Shift+R` | reset scores | | |
+| `Shift+R` | reset scores (new session) | `R` | Rider of the round now |
 
-Try this to test the Trafik minigame: press `8`, then `5`. Do nothing and you get **CAUGHT**. Press `3` four times during the officer's chat instead and you **ESCAPE**. Riders board slowly now, so wait about 30 s after `8` for the Terf seats to fill.
+Try this to test the Trafik minigame: press `8`, then `5`. Do nothing and you get **CAUGHT**. Press `3` four times during the officer's chat instead and you **ESCAPE**, or press `4` to bribe him with a Rose. Riders board slowly now, so wait about 30 s after `8` for the Terf seats to fill.
 
 URL options: `?debug=1`, `?fps=30`, `?canvas=1` (force the Canvas renderer), `?mute=1`, `?ws=ws://host:8080`.
 
