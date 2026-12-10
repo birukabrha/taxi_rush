@@ -237,6 +237,7 @@ function startMock() {
   every(2500, () => Math.random() < 0.6 && onLike({ ...mockUser(), likeCount: 1 + Math.floor(Math.random() * 10) }));
   every(45000, () => onGift({ ...mockUser(), giftDetails: { giftName: 'Rose', diamondCount: 1, giftType: 1 }, repeatEnd: 1, repeatCount: 1 + Math.floor(Math.random() * 3) }));
   every(150000, () => onGift({ ...mockUser(), giftDetails: { giftName: pick(['Doughnut', 'Sunglasses']), diamondCount: 30, giftType: 2 }, repeatCount: 1 }));
+  every(100000, () => { const [giftName, diamondCount] = pick([['Perfume', 20], ['Umbrella', 50], ['Corgi', 299], ['Cat Paws', 99]]); onGift({ ...mockUser(), giftDetails: { giftName, diamondCount, giftType: 2 }, repeatCount: 1 }); });
   every(400000, () => onGift({ ...mockUser(), giftDetails: { giftName: pick(['Galaxy', 'Lion']), diamondCount: 1000, giftType: 2 }, repeatCount: 1 }));
   every(70000, () => onFollow(mockUser()));
 }

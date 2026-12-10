@@ -29,6 +29,18 @@
     sessionGapHours: 3,        // a save older than this starts a fresh session (💎 & ⭐ back to 0)
     goalStart: 300, goalGrowth: 1.5, goalBonus: 25, // community 💎 goal → TURBO + ⭐ for everyone seated
     contractGiftExtend: 5,     // any gift during a Contract adds this many seconds
+    // Gifts matched by NAME first (lower-case substring), before the small/medium/large tiers.
+    // Names match a whole word at the start of a word, so 'rain' does not catch 'Train'.
+    potholeGifts: ['perfume'], // 🕳️ Pothole storm: a cluster of potholes, the taxi swerves out of control and back
+    rainGifts: ['umbrella', 'rain', 'cloud'], // 🌧️ Kiremt rain
+    petGifts: ['corgi', 'puppy', 'dog', 'cat', 'kitten', 'paws'], // 🐾 a stray jumps in ('cat'/'kitten'/'paws' → cat, else dog)
+    potholeStormHoles: 6,
+    swerveSeconds: 2.6, swerveAmp: 85, // px the bus slides sideways at the start of a swerve
+    rainSeconds: 30, rainExtend: 20, rainMax: 75,
+    rainSpeed: 0.7,            // speed multiplier while it rains
+    rainSplash: 3,             // ⭐ each Terf rider loses per puddle (a Rose during rain buys ☂️ umbrellas for all Terf seats)
+    petSeconds: 40,            // the stray leaves by itself after this long
+    petLikes: 60, petLikesPerHonk: 10, // likes to honk it out; every 10 likes = one honk + headlight flash
     trafikBribe: true,         // a small gift during a Terf check bribes the officer (ጉቦ)
     riderRoundSeconds: 600,    // every 10 min the #1 ⭐ rider still around wins a locked seat
     riderRoundBonus: 50,
@@ -61,10 +73,10 @@
     { en: 'Japan', am: 'ጃፓን', short: 'ጃፓን', alias: ['japan', 'ጃፓን'] },
     { en: 'Rwanda', am: 'ሩዋንዳ', short: 'ሩዋንዳ', alias: ['rwanda', 'ruanda', 'ሩዋንዳ'] },
     { en: 'Wello Sefer', am: 'ወሎ ሰፈር', short: 'ወሎ ሰፈር', alias: ['wellosefer', 'wollosefer', 'wello', 'wollo', 'ወሎ'] },
-    { en: 'Metemia', am: 'ሜተሚያ', short: 'ሜተሚያ', alias: ['metemia', 'metema', 'ሜተሚያ', 'መተማ'] },
+    { en: 'Matemia', am: 'ሜተሚያ', short: 'ሜተሚያ', alias: ['matemia', 'matemia', 'ሜተሚያ', 'መተማ'] },
     { en: 'Mega', am: 'ሜጋ', short: 'ሜጋ', alias: ['mega', 'ሜጋ'] },
     { en: 'Shoa Dabo', am: 'ሸዋ ዳቦ', short: 'ሸዋ ዳቦ', alias: ['shoadabo', 'shoa', 'shewa', 'ሸዋ'] },
-    { en: 'Demble', am: 'ደምበል', short: 'ደምበል', alias: ['demble', 'dembel', 'ደምበል'] },
+    { en: 'Dembel', am: 'ደምበል', short: 'ደምበል', alias: ['dembel', 'dembel', 'ደምበል'] },
     { en: 'Flamingo', am: 'ፍላሚንጎ', short: 'ፍላሚንጎ', alias: ['flamingo', 'ፍላሚንጎ'] },
     { en: 'Estifanos Chaf', am: 'እስጢፋኖስ ጫፍ', short: 'እስጢፋኖስ', alias: ['estifanoschaf', 'estifanos', 'stefanos', 'እስጢፋኖስ'] },
     { en: 'Stadium', am: 'ስታዲየም', short: 'ስታዲየም', alias: ['stadium', 'ስታዲየም', 'ስቴዲየም'] },
@@ -81,14 +93,15 @@
     st.color = (f(0) << 16) | (f(8) << 8) | f(4);
   });
   const ROUTE_TEXT = 'ROUTE ▸  ' + STOPS.map(st => `${st.en} ${st.am}`).join('  ·  ') + '        ';
-  const CALLOUTS = ['ቦሌ! Bole!', 'ፒያሳ! Piyassa!', 'ፒያሳ ፒያሳ ፒያሳ!', 'ወረዳ! Wereda!',
+  const CALLOUTS = ['ቦሌ! Bole!', 'ደምበል! Dembel!', 'ስታዲየም! Stadium!', 'ቴዎድሮስ! Tedros!', 'ፒያሳ! Piyassa!', 'ፒያሳ ፒያሳ ፒያሳ!', 'ወረዳ! Wereda!',
     'ጠጋ በሉ! Squeeze in!', 'ወራጅ አለ? Anyone off?', 'ሂሳብ! Fare please!'];
 
   // Minibus geometry (bus-relative coordinates, front of the bus is up)
   const BUS_X = 530, BUS_Y = 1085, BUS_W = 500, BUS_H = 1220;
-  const BUS_S = 0.88;                       // bus drawn at 88% so the road ahead of it stays visible
+  const BUS_S = 0.88;
+  const ONCOMING_X = 20;                    // centre of the oncoming lane: half of it runs off the left edge                       // bus drawn at 88% so the road ahead of it stays visible
   const OFFICER_X = 440, OFFICER_Y = 545;   // Trafik stands right in front of the nose, by the driver
-  const QUEUE_Y0 = 436, QUEUE_STEP = 140;
+  const QUEUE_Y0 = 1000, QUEUE_STEP = 128, QUEUE_SLOTS = 7; // roadside queue sits under the gift card
   const TALK = [                            // [speaker, line, driver's line when Terf IS on board]
     ['o', 'ሰላም ሹፌር! Hello, driver!'],
     ['d', 'ሰላም ጌታዬ! Hello, sir!'],
@@ -97,12 +110,12 @@
     ['o', 'ትርፍ ጭነሃል? Any Terf in there?'],
     ['d', 'ምንም ትርፍ የለም! No Terf, sir!', 'ማን? እኔ? Who, me? 😅'],
   ];
-  const DOOR = { x: 240, y: -230 };
+  const DOOR = { x: 240, y: -110 };          // Redat stands in the sliding door, behind the battery seat
   const SEAT_DEFS = [
     // F1 = by the window (#1 gifter), F2 = next to the driver (#2 gifter)
     { id: 'F1', type: 'front', x: 150, y: -420, ring: 0xffd54f, ph: '👑\n#1 💎', size: 100 },
     { id: 'F2', type: 'front', x: 0, y: -420, ring: 0xcfd8dc, ph: '🥈\n#2 💎', size: 100 },
-    { id: 'BAT', type: 'battery', x: -70, y: -250 },
+    { id: 'BAT', type: 'battery', x: 125, y: -260 },     // right behind the front window seat
     { id: 'R1A', type: 'standard', x: -165, y: -70 }, { id: 'R1B', type: 'standard', x: -50, y: -70 }, { id: 'R1T', type: 'terf', x: 85, y: -60 },
     { id: 'R2A', type: 'standard', x: -165, y: 125 }, { id: 'R2B', type: 'standard', x: -50, y: 125 }, { id: 'R2T', type: 'terf', x: 85, y: 135 },
     { id: 'R3A', type: 'standard', x: -165, y: 320 }, { id: 'R3B', type: 'standard', x: -50, y: 320 }, { id: 'R3T', type: 'terf', x: 85, y: 330 },
@@ -121,6 +134,16 @@
     terf: { mult: 1.0, ring: 0xff7043, ph: 'ትርፍ' },
   };
 
+  // What the floating gift card shows (keep the names in step with the gift lists in CONFIG / server.js tiers)
+  const GIFT_GUIDE = [
+    { id: 'small', icon: '🌹', name: 'Rose', does: 'Locked seat · bribes\nthe Trafik · ☂️ in rain' },
+    { id: 'potholes', icon: '🧴', name: 'Perfume', does: 'Pothole storm:\nthe taxi swerves!' },
+    { id: 'rain', icon: '☂️', name: 'Umbrella', does: 'Rain: slow &\nslippery puddles' },
+    { id: 'pet', icon: '🐶', name: 'Corgi / Cat Paws', does: 'Stray in the road:\nlike to honk it away' },
+    { id: 'medium', icon: '🍩', name: 'Doughnut & co.', does: 'Trafik checkpoint:\nhide the Terf!' },
+    { id: 'large', icon: '🦁', name: 'Lion & big gifts', does: 'Full Contract:\ngold taxi, 3x ⭐' },
+  ];
+
   const SIM_NAMES = ['abebe_b', 'selam.t', 'kidus_k', 'hanna_addis', 'dawit_d', 'meron.m', 'yonas_y', 'tigist_t',
     'biniam_b', 'liya.l', 'nahom_n', 'saba.s', 'eyob_e', 'ruth.r', 'henok_h', 'mahi_m', 'fikru_f', 'betty.b'];
 
@@ -134,6 +157,7 @@
     fontFamily: FONT, fontSize: size + 'px', fontStyle: 'bold', color,
     stroke: '#0b1220', strokeThickness: Math.max(3, Math.round(size / 7)), align: 'center', ...extra,
   });
+  const giftIs = (name, list) => list.some(w => new RegExp('(^|[^a-z])' + w, 'i').test(name));
   const hashColor = s => { let h = 0; for (const c of String(s)) h = (h * 31 + c.codePointAt(0)) >>> 0; return [0x1e88e5, 0x43a047, 0xf4511e, 0x8e24aa, 0x00897b, 0xc0ca33, 0xe53935, 0x3949ab, 0x6d4c41, 0x00acc1][h % 10]; };
 
   // ------------------------------------------------ Web Audio synthesizer ----
@@ -179,6 +203,7 @@
     pop() { this.tone('sine', 480, 920, 0.12, 0.14); }
     bump() { this.noise(0.18, 200, 0.45); this.tone('sine', 95, 45, 0.22, 0.3); }
     fanfare() { [523, 659, 784, 1047].forEach((f, i) => this.tone('triangle', f, f, 0.22, 0.17, i * 0.12)); this.tone('triangle', 1047, 1047, 0.6, 0.17, 0.5); this.tone('triangle', 1319, 1319, 0.6, 0.12, 0.5); }
+    screech() { this.tone('sawtooth', 2100, 1100, 0.7, 0.05); this.tone('square', 1700, 900, 0.6, 0.03, 0.04); this.noise(0.7, 3200, 0.3, 0, 'bandpass', 1400); }
     whoosh() { this.noise(0.7, 300, 0.35, 0, 'bandpass', 3000); }
     fail() { this.tone('sawtooth', 330, 110, 0.55, 0.11); this.tone('sawtooth', 247, 82, 0.6, 0.08, 0.15); }
     whistle() {
@@ -239,6 +264,7 @@
       this.hype = 0; this.turboT = 0;
       this.contractT = 0; this.contractUser = null;
       this.trafik = null; this.trafikPending = []; this.terfBlockT = 0;
+      this.rainT = 0; this.umbrellas = false; this.pet = null;
       this.speed = 0; this.legProgress = 0; this.stopIdx = 0; this.dir = 1; this.stopT = 0;
       this.inbox = []; this.eventLog = []; this.evCount = 0; this.evRate = 0;
       this.timers = { board: 0, callout: 8, hud: 0, lb: 0, save: 10, dbg: 0, prune: 30, eng: 0, hazard: 15, traffic: 3, rate: 1, big: 0, round: CONFIG.riderRoundSeconds };
@@ -255,6 +281,7 @@
       this.buildQueueUI();
       this.buildHUD();
       this.buildFx();
+      this.buildWeather();
       this.buildInput();
 
       connectWS(msg => this.onServer(msg), st => { this.wsState = st; });
@@ -271,16 +298,15 @@
     genTextures() {
       // Road (tiles vertically every 512px). Yellow/black curbs as seen all over Addis.
       this.gfx('road', W, 512, g => {
-        g.fillStyle(0x8f8f8f).fillRect(0, 0, 96, 512);
-        g.lineStyle(2, 0x7b7b7b); for (let y = 0; y < 512; y += 64) g.lineBetween(0, y, 86, y);
-        g.fillStyle(0x3a3d42).fillRect(96, 0, 708, 512);
-        for (let i = 0; i < 520; i++) g.fillStyle(Math.random() > 0.5 ? 0x45484e : 0x2f3236).fillRect(rand(96, 800), rand(0, 509), 3, 3);
+        // oncoming lane (x < 268) is as wide as ours, so only its right half fits on screen
+        g.fillStyle(0x3a3d42).fillRect(0, 0, 804, 512);
+        for (let i = 0; i < 600; i++) g.fillStyle(Math.random() > 0.5 ? 0x45484e : 0x2f3236).fillRect(rand(0, 800), rand(0, 509), 3, 3);
         g.fillStyle(0xcbbfab).fillRect(814, 0, 266, 512);
         g.lineStyle(2, 0xb5a891);
         for (let y = 0; y <= 512; y += 64) g.lineBetween(814, y, W, y);
         for (let x = 878; x < W; x += 64) g.lineBetween(x, 0, x, 512);
-        for (let y = 0; y < 512; y += 64) { const c = (y / 64) % 2 ? 0x161616 : 0xfdd835; g.fillStyle(c).fillRect(86, y, 12, 64).fillRect(800, y, 14, 64); }
-        g.fillStyle(0xeeeeee, 0.75).fillRect(108, 0, 5, 512).fillRect(788, 0, 5, 512);
+        for (let y = 0; y < 512; y += 64) { const c = (y / 64) % 2 ? 0x161616 : 0xfdd835; g.fillStyle(c).fillRect(800, y, 14, 64); }
+        g.fillStyle(0xeeeeee, 0.75).fillRect(788, 0, 5, 512);
         for (let y = 0; y < 512; y += 256) g.fillStyle(0xffffff, 0.9).fillRect(268, y + 30, 8, 150);
       });
       this.gfx('speedlines', W, 512, g => { for (let i = 0; i < 46; i++) g.fillStyle(0xffffff, rand(0.15, 0.5)).fillRect(rand(0, W), rand(0, 400), 3, rand(60, 180)); });
@@ -296,25 +322,52 @@
         g.lineStyle(3, d); for (let x = 8; x < 132; x += 12) g.lineBetween(x, 0, x, 112);
         g.fillStyle(0xfdd835).fillRect(0, 50, 132, 10);
       }));
-      this.gfx('lada', 124, 224, g => {
-        g.fillStyle(0x000000, 0.25).fillRoundedRect(8, 8, 116, 216, 26);
-        g.fillStyle(0x1565c0).fillRoundedRect(2, 2, 116, 216, 26);
-        g.fillStyle(0xffffff).fillRoundedRect(16, 70, 88, 100, 14);
-        g.fillStyle(0x263238).fillRoundedRect(18, 44, 84, 28, 8).fillRoundedRect(22, 172, 76, 22, 8);
-        g.fillStyle(0xfff59d).fillRect(12, 4, 22, 8).fillRect(86, 4, 22, 8);
+      // Oncoming traffic, drawn to scale with the minibus (front of the vehicle at the top; spawned rotated 180°)
+      const car = (key, body, roof) => this.gfx(key, 404, 900, g => {
+        const w = 380, h = 870, x0 = 12, y0 = 10, R = x0 + w;
+        g.fillStyle(0x000000, 0.25).fillRoundedRect(x0 + 10, y0 + 14, w, h, 80);
+        g.fillStyle(0x111111);
+        for (const wy of [140, h - 300]) g.fillRoundedRect(x0 - 10, y0 + wy, 30, 160, 10).fillRoundedRect(R - 20, y0 + wy, 30, 160, 10);
+        g.fillStyle(body).fillRoundedRect(x0, y0, w, h, { tl: 100, tr: 100, bl: 70, br: 70 });
+        g.lineStyle(4, 0x000000, 0.18).lineBetween(x0 + 70, y0 + 60, x0 + 70, y0 + 250).lineBetween(R - 70, y0 + 60, R - 70, y0 + 250); // hood creases
+        g.fillStyle(0x263238).fillRoundedRect(x0 + 120, y0 + 6, w - 240, 26, 8);                                   // grille
+        g.fillStyle(0xfff59d).fillRoundedRect(x0 + 30, y0 + 10, 80, 30, 12).fillRoundedRect(R - 110, y0 + 10, 80, 30, 12);
+        g.fillStyle(0x37474f).fillRoundedRect(x0 + 34, y0 + 250, w - 68, 150, { tl: 40, tr: 40, bl: 12, br: 12 }); // windshield
+        g.fillStyle(0xffffff, 0.22).fillTriangle(x0 + 70, y0 + 265, x0 + 170, y0 + 265, x0 + 60, y0 + 380);
+        g.fillStyle(0x37474f).fillRect(x0 + 8, y0 + 330, 22, 420).fillRect(R - 30, y0 + 330, 22, 420);           // side windows
+        g.fillStyle(roof).fillRoundedRect(x0 + 40, y0 + 400, w - 80, 300, 30);
+        g.fillStyle(0x37474f).fillRoundedRect(x0 + 46, y0 + 700, w - 92, 100, { tl: 12, tr: 12, bl: 30, br: 30 }); // rear window
+        g.fillStyle(0xd32f2f).fillRoundedRect(x0 + 24, y0 + h - 34, 74, 26, 10).fillRoundedRect(R - 98, y0 + h - 34, 74, 26, 10);
+        g.fillStyle(body).fillRoundedRect(x0 - 12, y0 + 300, 22, 36, 8).fillRoundedRect(R - 10, y0 + 300, 22, 36, 8); // mirrors
       });
-      this.gfx('bajaj', 96, 156, g => {
-        g.fillStyle(0x000000, 0.25).fillRoundedRect(14, 24, 74, 128, 26);
-        g.fillStyle(0x1e88e5).fillRoundedRect(10, 18, 74, 128, 26);
-        g.fillStyle(0x212121).fillRoundedRect(15, 42, 64, 92, 16);
-        g.fillStyle(0x111111).fillRect(41, 2, 12, 20);
+      car('lada', 0x1565c0, 0xf5f7fa);   // the classic blue & white Addis Lada taxi
+      car('carW', 0xeceff1, 0xcfd8dc);
+      car('carR', 0xc62828, 0xb71c1c);
+      this.gfx('bajaj', 324, 600, g => {
+        const w = 300, x0 = 12, R = x0 + w;
+        g.fillStyle(0x000000, 0.25).fillRoundedRect(x0 + 10, 40, w, 550, 70);
+        g.fillStyle(0x111111).fillRoundedRect(x0 + w / 2 - 18, 4, 36, 90, 12)                                     // front wheel
+          .fillRoundedRect(x0 - 10, 420, 30, 130, 10).fillRoundedRect(R - 20, 420, 30, 130, 10);                 // rear wheels
+        g.fillStyle(0x1e88e5).fillRoundedRect(x0 + 50, 30, w - 100, 190, 80);                                   // front cowl
+        g.fillStyle(0xfff59d).fillCircle(x0 + w / 2, 52, 18);
+        g.fillStyle(0x1e88e5).fillRoundedRect(x0, 150, w, 430, { tl: 90, tr: 90, bl: 50, br: 50 });
+        g.fillStyle(0x4fc3f7, 0.8).fillRoundedRect(x0 + 34, 160, w - 68, 80, 30);                                // windscreen
+        g.fillStyle(0x212121).fillRoundedRect(x0 + 10, 240, w - 20, 330, { tl: 30, tr: 30, bl: 46, br: 46 });    // canopy
+        g.lineStyle(5, 0x424242); for (let y = 290; y < 560; y += 50) g.lineBetween(x0 + 20, y, R - 20, y);
       });
-      this.gfx('truck', 154, 326, g => {
-        g.fillStyle(0x000000, 0.25).fillRoundedRect(10, 10, 144, 316, 16);
-        g.fillStyle(0x2e7d32).fillRoundedRect(4, 4, 140, 84, 18);
-        g.fillStyle(0x263238).fillRect(16, 16, 116, 22);
-        g.fillStyle(0xf9a825).fillRect(8, 92, 132, 228);
-        g.lineStyle(4, 0xf57f17); for (let y = 110; y < 320; y += 26) g.lineBetween(8, y, 140, y);
+      this.gfx('truck', 504, 1330, g => {
+        const w = 480, x0 = 12, R = x0 + w;
+        g.fillStyle(0x000000, 0.25).fillRoundedRect(x0 + 12, 16, w, 1300, 30);
+        g.fillStyle(0x111111);
+        for (const wy of [120, 820, 1020]) g.fillRoundedRect(x0 - 12, wy, 34, 170, 10).fillRoundedRect(R - 22, wy, 34, 170, 10);
+        g.fillStyle(0x2e7d32).fillRoundedRect(x0 + 10, 4, w - 20, 340, { tl: 60, tr: 60, bl: 16, br: 16 });       // cab
+        g.fillStyle(0xfff59d).fillRoundedRect(x0 + 30, 8, 80, 28, 10).fillRoundedRect(R - 110, 8, 80, 28, 10);
+        g.fillStyle(0x37474f).fillRoundedRect(x0 + 40, 60, w - 80, 110, 20);                                     // windshield
+        g.fillStyle(0x1b5e20).fillRoundedRect(x0 + 40, 190, w - 80, 130, 20);                                    // cab roof
+        g.fillStyle(0x2e7d32).fillRoundedRect(x0 - 14, 150, 26, 50, 8).fillRoundedRect(R - 12, 150, 26, 50, 8); // mirrors
+        g.fillStyle(0xf9a825).fillRect(x0, 360, w, 950);                                                         // cargo bed
+        g.lineStyle(6, 0xf57f17); for (let y = 400; y < 1300; y += 60) g.lineBetween(x0, y, R, y);
+        g.lineStyle(10, 0xe65100).strokeRect(x0 + 5, 365, w - 10, 940);
       });
       this.gfx('pothole', 150, 84, g => {
         g.fillStyle(0x55585e).fillEllipse(75, 42, 146, 78);
@@ -376,7 +429,43 @@
         for (const [x, y] of [[146, 16], [154, 24], [156, 34], [152, 44]]) g.fillRoundedRect(x - 4, y - 5, 20, 10, 5); // fingers
         g.fillRoundedRect(122, 8, 10, 18, 5);                                   // thumb
       });
+      // rain streaks (tiled) and headlight beam
+      this.gfx('rain', 256, 256, g => {
+        for (let i = 0; i < 70; i++) {
+          const x = rand(0, 256), y = rand(0, 256), l = rand(26, 58);
+          g.lineStyle(rand(1.5, 3), 0xb3e5fc, rand(0.35, 0.7)).lineBetween(x, y, x - l * 0.18, y + l);
+        }
+      });
+      this.gfx('beam', 220, 320, g => {
+        for (let i = 0; i < 10; i++) { const w = 20 + i * 10; g.fillStyle(0xfff59d, 0.07).fillTriangle(110, 320, 110 - w, 0, 110 + w, 0); }
+        g.fillStyle(0xffffff, 0.7).fillCircle(110, 312, 10);
+      });
+      this.drawPetTexture('pet_dog', false);
+      this.drawPetTexture('pet_cat', true);
       this.makeHostAvatar();
+    }
+
+    // Top-down stray, head towards the front of the bus. Dog: brown with floppy ears. Cat: orange tabby.
+    drawPetTexture(key, cat) {
+      const fur = cat ? 0xff9800 : 0x8d6e63, dark = cat ? 0xe65100 : 0x4e342e, light = cat ? 0xffe0b2 : 0xd7ccc8;
+      this.gfx(key, 120, 150, g => {
+        g.fillStyle(0x000000, 0.25).fillEllipse(64, 98, 70, 84);                           // shadow
+        g.lineStyle(12, fur);                                                              // tail
+        if (cat) { g.beginPath(); g.arc(84, 128, 22, Math.PI * 0.9, Math.PI * 2.1); g.strokePath(); }
+        else g.lineBetween(60, 120, 60, 146);
+        g.fillStyle(fur).fillEllipse(60, 92, 64, 78);                                      // body
+        if (cat) { g.fillStyle(dark); for (const y of [72, 88, 104]) g.fillRect(36, y, 48, 6); }
+        else g.fillStyle(dark).fillEllipse(70, 98, 26, 22);                                 // patch
+        if (cat) g.fillStyle(fur).fillTriangle(26, 30, 34, 0, 52, 22).fillTriangle(94, 30, 86, 0, 68, 22); // pointy ears
+        g.fillStyle(fur).fillCircle(60, 40, 32);                                           // head
+        if (!cat) g.fillStyle(dark).fillEllipse(28, 46, 20, 44).fillEllipse(92, 46, 20, 44); // floppy ears
+        g.fillStyle(light).fillEllipse(60, 54, 34, 24);                                    // muzzle
+        g.fillStyle(0x111111).fillCircle(48, 34, 5).fillCircle(72, 34, 5);                // eyes
+        g.fillStyle(0xffffff).fillCircle(50, 32, 2).fillCircle(74, 32, 2);
+        g.fillStyle(cat ? 0xf48fb1 : 0x111111).fillTriangle(54, 46, 66, 46, 60, 53);       // nose
+        if (cat) { g.lineStyle(2, 0xffffff, 0.8); for (const d of [-1, 1]) { g.lineBetween(60 + d * 10, 54, 60 + d * 32, 48); g.lineBetween(60 + d * 10, 57, 60 + d * 32, 60); } }
+        else g.fillStyle(0xe57373).fillEllipse(60, 64, 12, 12);                            // tongue out
+      });
     }
 
     // Top-down cut-away Addis minibus: blue & white body, maroon patterned seats.
@@ -400,9 +489,10 @@
         g.fillStyle(0x455a64).fillRect(ox + 26, oy + 162, w - 52, h - 232);
         g.lineStyle(2, 0x546e7a, 0.7); for (let y = oy + 175; y < oy + h - 72; y += 22) g.lineBetween(ox + 30, y, ox + w - 30, y);
         // sliding door opening on the right + rail + slid-back panel
-        g.fillStyle(0x37474f).fillRect(ox + w - 26, cy - 345, 26, 230);
-        g.fillStyle(0x90a4ae).fillRect(ox + w - 2, cy - 352, 6, 480);
-        g.fillStyle(P.body).fillRect(ox + w + 4, cy - 112, 14, 232);
+        const dy = cy + DOOR.y;
+        g.fillStyle(0x37474f).fillRect(ox + w - 26, dy - 115, 26, 230);
+        g.fillStyle(0x90a4ae).fillRect(ox + w - 2, dy - 122, 6, 480);
+        g.fillStyle(P.body).fillRect(ox + w + 4, dy + 118, 14, 232);
         // rear
         g.fillStyle(P.glass).fillRoundedRect(ox + 60, oy + h - 62, w - 120, 36, 10);
         g.fillStyle(0xe53935).fillRect(ox + 14, oy + h - 58, 26, 40).fillRect(ox + w - 40, oy + h - 58, 26, 40);
@@ -416,13 +506,14 @@
         };
         seat(-150, -410, 124, 112);              // driver
         seat(75, -410, 280, 112);                // front bench (2 VIP)
-        // battery box + tricolor pillow
-        g.fillStyle(0x000000, 0.3).fillRoundedRect(cx - 155 + 5, cy - 295 + 6, 170, 92, 12);
-        g.fillStyle(0x78909c).fillRoundedRect(cx - 155, cy - 295, 170, 92, 12);
-        g.lineStyle(3, 0x607d8b); for (let x = cx - 145; x < cx + 10; x += 16) g.lineBetween(x, cy - 290, x, cy - 208);
-        g.fillStyle(0x2e7d32).fillRoundedRect(cx - 130, cy - 284, 120, 24, { tl: 12, tr: 12, bl: 0, br: 0 });
-        g.fillStyle(0xfdd835).fillRect(cx - 130, cy - 260, 120, 22);
-        g.fillStyle(0xd32f2f).fillRoundedRect(cx - 130, cy - 238, 120, 24, { tl: 0, tr: 0, bl: 12, br: 12 });
+        // battery box + tricolor pillow, right behind the front passenger (window) seat
+        const bx = cx + 125, by = cy - 260;
+        g.fillStyle(0x000000, 0.3).fillRoundedRect(bx - 80 + 5, by - 46 + 6, 160, 92, 12);
+        g.fillStyle(0x78909c).fillRoundedRect(bx - 80, by - 46, 160, 92, 12);
+        g.lineStyle(3, 0x607d8b); for (let x = bx - 70; x < bx + 75; x += 16) g.lineBetween(x, by - 41, x, by + 41);
+        g.fillStyle(0x2e7d32).fillRoundedRect(bx - 60, by - 35, 120, 24, { tl: 12, tr: 12, bl: 0, br: 0 });
+        g.fillStyle(0xfdd835).fillRect(bx - 60, by - 11, 120, 22);
+        g.fillStyle(0xd32f2f).fillRoundedRect(bx - 60, by + 11, 120, 24, { tl: 0, tr: 0, bl: 12, br: 12 });
         for (const ry of [-70, 125, 320]) {
           seat(-107, ry, 240, 112);
           seat(85, ry + 8, 92, 86, 0xbf360c, 0xff8a65, 0x8d2a09); // fold-down Terf jump seat
@@ -499,7 +590,6 @@
     buildRoad() {
       this.road = this.add.tileSprite(W / 2, H / 2, W, H, 'road').setDepth(0);
       this.props = [];
-      for (let i = 0; i < 7; i++) this.props.push(this.add.image(0, 0, 'tree').setDepth(1).setData('side', 'L'));
       for (let i = 0; i < 6; i++) this.props.push(this.add.image(0, 0, 'tree').setDepth(1).setData('side', 'R'));
       for (let i = 0; i < 4; i++) this.props.push(this.add.image(0, 0, 'kiosk0').setDepth(1).setData('side', 'K'));
       for (let i = 0; i < 4; i++) this.props.push(this.add.image(0, 0, 'pothole').setDepth(1).setData('side', 'P')); // worn road in the oncoming lane
@@ -513,9 +603,8 @@
 
     placeProp(p, y) {
       const side = p.getData('side');
-      if (side === 'L') p.setTexture('tree').setPosition(rand(20, 60), y).setScale(rand(0.8, 1.1)).setAngle(rand(0, 360));
-      else if (side === 'R') p.setTexture('tree').setPosition(rand(838, 870), y).setScale(rand(0.7, 0.95)).setAngle(rand(0, 360));
-      else if (side === 'P') p.setPosition(rand(140, 240), y).setScale(rand(0.55, 0.85)).setAngle(rand(-20, 20));
+      if (side === 'R') p.setTexture('tree').setPosition(rand(838, 870), y).setScale(rand(0.7, 0.95)).setAngle(rand(0, 360));
+      else if (side === 'P') p.setPosition(rand(-40, 220), y).setScale(rand(0.9, 1.3)).setAngle(rand(-20, 20));
       else p.setTexture('kiosk' + Math.floor(rand(0, 3))).setPosition(rand(1010, 1050), y).setAngle(0).setScale(1);
     }
 
@@ -526,8 +615,8 @@
       this.busGold = this.add.image(0, 0, 'busGold').setAlpha(0);
       this.bus.add([this.busImg, this.busGold]);
       this.bus.add(this.add.text(0, -540, 'ቦሌ ⇄ ፒያሳ', style(30, '#0d47a1', { stroke: '#e3f2fd', strokeThickness: 4 })).setOrigin(0.5));
-      this.bus.add(this.add.text(-188, -250, 'BATTERY', style(16, '#80deea')).setOrigin(0.5).setAngle(-90));
-      this.bus.add(this.add.text(DOOR.x - 30, DOOR.y - 135, 'DOOR', style(16, '#b0bec5')).setOrigin(0.5).setAngle(90));
+      this.bus.add(this.add.text(28, -260, 'BATTERY', style(16, '#80deea')).setOrigin(0.5).setAngle(-90));
+      this.bus.add(this.add.text(DOOR.x + 2, DOOR.y - 135, 'DOOR', style(16, '#b0bec5')).setOrigin(0.5).setAngle(90));
 
       // driver
       const d = this.seatViewBase(-150, -420, 0x42a5f5);
@@ -560,6 +649,16 @@
       this.bus.add(this.wy.ph);
       this.redatArm = this.add.image(0, 0, 'redatArm').setOrigin(0.04, 0.5).setDepth(9.6).setScale(0, 0.9).setVisible(false);
       this.armSignaled = false;
+
+      // headlights (flash on every honk) and windshield wipers (sweep while it rains)
+      this.beams = [-188, 188].map(x => this.add.image(x, -598, 'beam').setOrigin(0.5, 1).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0));
+      this.wipers = [-110, 45].map(x => this.add.rectangle(x, -494, 92, 6, 0x212121).setOrigin(0, 0.5).setAngle(-176));
+      this.bus.add([...this.beams, ...this.wipers]);
+      for (const id of TERF_IDS) {
+        const v = this.seatById[id].view;
+        v.umb = this.add.text(-v.size / 2 + 2, -v.size / 2 + 4, '☂️', style(44)).setOrigin(0.5).setVisible(false);
+        v.c.add(v.umb);
+      }
     }
 
     seatViewBase(x, y, ringColor, size = 88) {
@@ -574,15 +673,48 @@
       return { c, ring, av, name, dest, lock, size };
     }
 
+    // ================================================== Gift guide =========
+    // A floating card in the top-right corner. Labels follow GIFT_GUIDE; the row of a gift pulses when it's sent.
+    buildGiftGuide() {
+      const x = 822, y = 276, w = 246, rowH = 80, h = 62 + GIFT_GUIDE.length * rowH + 14;
+      const c = this.add.container(x, y).setDepth(10);
+      const bg = this.add.graphics();
+      bg.fillStyle(0x000000, 0.35).fillRoundedRect(6, 8, w, h, 22);
+      bg.fillStyle(0x0b1220, 0.86).fillRoundedRect(0, 0, w, h, 22);
+      bg.lineStyle(3, 0xff80ab, 0.9).strokeRoundedRect(0, 0, w, h, 22);
+      c.add([bg, this.add.text(w / 2, 32, '🎁 GIFTS', style(28, '#ff80ab')).setOrigin(0.5)]);
+      this.guideRows = {};
+      GIFT_GUIDE.forEach((g, i) => {
+        const ry = 62 + i * rowH + rowH / 2;
+        const hl = this.add.rectangle(w / 2, ry, w - 16, rowH - 6, 0xff80ab, 0.35).setAlpha(0);
+        const icon = this.add.text(34, ry, g.icon, style(40)).setOrigin(0.5);
+        const name = this.add.text(66, ry - 17, g.name, style(19, '#ffd54f', { align: 'left' })).setOrigin(0, 0.5);
+        const what = this.add.text(66, ry + 13, g.does, style(17, '#e3f2fd', { align: 'left', lineSpacing: -2 })).setOrigin(0, 0.5);
+        for (const t of [name, what]) t.setScale(Math.min(1, (w - 74) / Math.max(1, t.width)));
+        c.add([hl, icon, name, what]);
+        this.guideRows[g.id] = { hl, icon };
+      });
+      this.guide = c;
+      this.tweens.add({ targets: c, y: y - 6, duration: 2200, yoyo: true, repeat: -1, ease: 'Sine.InOut' }); // gentle float
+    }
+    flashGuide(id) {
+      const r = this.guideRows && this.guideRows[id];
+      if (!r) return;
+      this.tweens.killTweensOf([r.hl, r.icon]);
+      r.hl.setAlpha(1); r.icon.setScale(1);
+      this.tweens.add({ targets: r.hl, alpha: 0, duration: 2500, ease: 'Quad.In' });
+      this.tweens.add({ targets: r.icon, scale: 1.35, duration: 180, yoyo: true, repeat: 2 });
+    }
+
     // ================================================== Queue UI ===========
     buildQueueUI() {
       const g = this.add.graphics().setDepth(9);
-      g.fillStyle(0x0b1220, 0.62).fillRoundedRect(822, 276, 246, 1350, 22);
-      g.lineStyle(3, 0xfdd835, 0.8).strokeRoundedRect(822, 276, 246, 1350, 22);
-      this.add.text(945, 310, '🚏 ፌርማታ', style(30, '#fdd835')).setOrigin(0.5).setDepth(10);
-      this.queueTitle = this.add.text(945, 348, 'ROADSIDE · 0', style(20, '#fff59d')).setOrigin(0.5).setDepth(10);
+      g.fillStyle(0x0b1220, 0.62).fillRoundedRect(822, 852, 246, 1004, 22);
+      g.lineStyle(3, 0xfdd835, 0.8).strokeRoundedRect(822, 852, 246, 1004, 22);
+      this.add.text(945, 884, '🚏 ፌርማታ', style(30, '#fdd835')).setOrigin(0.5).setDepth(10);
+      this.queueTitle = this.add.text(945, 920, 'ROADSIDE · 0', style(20, '#fff59d')).setOrigin(0.5).setDepth(10);
       this.qSlots = [];
-      for (let i = 0; i < 8; i++) {
+      for (let i = 0; i < QUEUE_SLOTS; i++) {
         const y = QUEUE_Y0 + i * QUEUE_STEP, c = this.add.container(945, y).setDepth(10).setVisible(false);
         const ring = this.add.image(0, 0, 'ring').setDisplaySize(94, 94);
         const av = this.add.image(0, 0, 'drv_host').setDisplaySize(80, 80);
@@ -592,11 +724,11 @@
         c.add([ring, av, name, wave, star]);
         this.qSlots.push({ c, ring, av, name, wave, star, y });
       }
-      this.queueMore = this.add.text(945, 1592, '', style(22, '#fff59d')).setOrigin(0.5).setDepth(10);
-      this.queueHint = this.add.text(945, 900, 'Comment\n!taxi\nto wave\ndown the\ntaxi 👋', style(28, '#ffffff', { lineSpacing: 6 })).setOrigin(0.5).setDepth(10);
+      this.queueMore = this.add.text(945, 1822, '', style(22, '#fff59d')).setOrigin(0.5).setDepth(10);
+      this.queueHint = this.add.text(945, 1300, 'Comment\n!taxi\nto wave\ndown the\ntaxi 👋', style(28, '#ffffff', { lineSpacing: 6 })).setOrigin(0.5).setDepth(10);
     }
 
-    queueSlotPos(i) { return { x: 945, y: QUEUE_Y0 + Math.min(i, 7) * QUEUE_STEP }; }
+    queueSlotPos(i) { return { x: 945, y: QUEUE_Y0 + Math.min(i, QUEUE_SLOTS - 1) * QUEUE_STEP }; }
 
     refreshQueue() {
       this.qSlots.forEach((s, i) => {
@@ -668,22 +800,16 @@
       this.lbRide = [0, 1, 2].map(i => lbRow(558 + i * 44));
       this.lbRound = this.add.text(143, 702, '', style(15, '#b9f6ca')).setOrigin(0.5).setDepth(D);
 
-      // how-to-play legend
-      const lg = this.add.graphics().setDepth(D - 1);
-      lg.fillStyle(0x0b1220, 0.82).fillRoundedRect(12, 1636, 1056, 276, 22);
-      lg.lineStyle(3, 0x42a5f5, 0.8).strokeRoundedRect(12, 1636, 1056, 276, 22);
-      this.add.text(540, 1662, 'HOW TO PLAY · እንዴት ይጫወታሉ', style(28, '#fdd835')).setOrigin(0.5).setDepth(D);
-      const fit = (t, maxW) => t.setScale(Math.min(1, maxW / Math.max(1, t.width))); // never spill out of the panel
-      fit(this.add.text(540, 1706, '💬 !taxi or a stop (!bole !mega !piyassa…) → ride & earn ⭐  ·  💎 Top 2 gifters ride 👑 up front', style(25, '#ffffff')).setOrigin(0.5).setDepth(D), 1020);
-      const rows = [
-        ['❤️ Likes → Hype ⚡ Turbo (faster, 2x ⭐)', '🌹 Small gift → locked seat · bribes the Trafik'],
-        ['➕ Follow → skip the queue · +50 ⭐', '🍩 Medium gift → 🚨 Trafik checkpoint!'],
-        ['😱 Bumped? → 🚪 ረዳት door duty (gift = escape)', '🦁 Large gift → 👑 ኮንትራት Contract 3x'],
-      ];
-      rows.forEach((r, i) => {
-        fit(this.add.text(36, 1752 + i * 46, r[0], style(22, '#e3f2fd', { align: 'left' })).setOrigin(0, 0.5).setDepth(D), 500);
-        fit(this.add.text(552, 1752 + i * 46, r[1], style(22, '#e3f2fd', { align: 'left' })).setOrigin(0, 0.5).setDepth(D), 500);
-      });
+      // floating gift guide, top right: gift icon + what it does
+      this.buildGiftGuide();
+      const tb = this.add.graphics().setDepth(D - 1);
+      tb.fillStyle(0x0b1220, 0.82).fillRoundedRect(12, 1866, 1056, 44, 16);
+      // how to ride: comments, likes, follows (bottom left, next to the roadside queue)
+      tb.fillStyle(0x0b1220, 0.82).fillRoundedRect(12, 1758, 798, 98, 18);
+      tb.lineStyle(3, 0x42a5f5, 0.8).strokeRoundedRect(12, 1758, 798, 98, 18);
+      const fit = (t, maxW) => t.setScale(Math.min(1, maxW / Math.max(1, t.width)));
+      fit(this.add.text(411, 1785, '💬 Comment !taxi or a stop (!bole !mega !piyassa…) → ride & earn ⭐', style(23, '#ffffff')).setOrigin(0.5).setDepth(D), 770);
+      fit(this.add.text(411, 1828, '❤️ Likes → Hype & ⚡ Turbo (faster, 2x ⭐)   ·   ➕ Follow → skip the queue +50 ⭐', style(21, '#e3f2fd')).setOrigin(0.5).setDepth(D), 770);
       this.ticker = this.add.text(W, 1888, ROUTE_TEXT, style(19, '#ffe082', { align: 'left' })).setOrigin(0, 0.5).setDepth(D);
 
       // central announcement banner
@@ -729,6 +855,12 @@
       this.sparkle = this.add.particles(BUS_X, BUS_Y, 'dot', { lifespan: 900, scale: { start: 0.9, end: 0 }, alpha: { start: 1, end: 0 }, tint: [0xffd700, 0xfff59d, 0xffffff], frequency: 60, emitting: false, blendMode: 'ADD', emitZone: { type: 'random', source: new Phaser.Geom.Rectangle(-BUS_W / 2 * BUS_S, -BUS_H / 2 * BUS_S, BUS_W * BUS_S, BUS_H * BUS_S) } }).setDepth(7);
     }
 
+    buildWeather() {
+      this.rainShade = this.add.rectangle(W / 2, H / 2, W, H, 0x0d1b2a).setDepth(7.9).setAlpha(0);
+      this.rainFx = this.add.tileSprite(W / 2, H / 2, W, H, 'rain').setDepth(8).setAlpha(0);
+      this.fxSplash = this.add.particles(0, 0, 'dot', { speed: { min: 120, max: 380 }, angle: { min: 200, max: 340 }, gravityY: 900, lifespan: 700, scale: { start: 0.9, end: 0.2 }, alpha: { start: 0.9, end: 0 }, tint: [0x81d4fa, 0xb3e5fc, 0xe1f5fe], emitting: false }).setDepth(6);
+    }
+
     buildInput() {
       this.input.keyboard.on('keydown', e => {
         sfx.resume();
@@ -736,6 +868,9 @@
         if (e.key === 'R' && e.shiftKey) return this.sim('R');
         if (e.key === 'm' || e.key === 'M') return this.sim('m');
         if (e.key === 'r') return this.sim('r');
+        if (e.key === 'p' || e.key === 'P') return this.sim('p');
+        if (e.key === 'w' || e.key === 'W') return this.sim('w');
+        if (e.key === 'c' || e.key === 'C') return this.sim('c');
         if (/^[0-9]$/.test(e.key)) this.sim(e.key);
       });
       this.input.on('pointerdown', () => sfx.resume());
@@ -858,6 +993,7 @@
     onLike(user, count) {
       if (user) { user.likeAcc += count; if (user.likeAcc >= 10) { user.score += Math.floor(user.likeAcc / 10); user.likeAcc %= 10; } }
       if (this.trafik) this.trafik.likes += count;
+      if (this.pet && this.pet.phase === 'blocking') this.pet.likes += count;
       if (this.turboT <= 0) { this.hype = Math.min(100, this.hype + count * CONFIG.likePower); if (this.hype >= 100) this.startTurbo(); }
       if (this.t - (this.lastHeart || 0) > 0.5) { this.lastHeart = this.t; this.fxHearts.explode(Math.min(10, 2 + Math.floor(count / 5)), rand(870, 1020), 1540); }
     }
@@ -886,6 +1022,8 @@
       this.syncThrones(true);
       const seatGifter = () => { const s = this.seatOfUser(user.id); if (!(s && s.occupant.throne)) this.giftSeat(user); };
 
+      this.flashGuide(ev.tier === 'large' ? 'large' : giftIs(name, CONFIG.potholeGifts) ? 'potholes' : giftIs(name, CONFIG.rainGifts) ? 'rain'
+        : giftIs(name, CONFIG.petGifts) ? 'pet' : ev.tier === 'medium' ? 'medium' : 'small');
       if (ev.tier === 'large') {
         this.startContract(user, name);
         seatGifter();
@@ -894,13 +1032,23 @@
           this.contractT = Math.min(CONFIG.contractMax, this.contractT + CONFIG.contractGiftExtend);
           this.toast(`👑 +${CONFIG.contractGiftExtend}s Contract · thanks ${trunc(user.name, 12)}!`, '#ffd54f', 28);
         }
-        if (ev.tier === 'medium') {
+        if (giftIs(name, CONFIG.potholeGifts)) {
+          this.potholeStorm(user, name);
+          seatGifter();
+        } else if (giftIs(name, CONFIG.rainGifts)) {
+          this.startRain(user);
+          seatGifter();
+        } else if (giftIs(name, CONFIG.petGifts)) {
+          this.startPet(user, /cat|kitten|paws/i.test(name) ? 'cat' : /dog|corgi|pupp/i.test(name) ? 'dog' : pick(['cat', 'dog']));
+          seatGifter();
+        } else if (ev.tier === 'medium') {
           this.banner(`🚨 ${name.toUpperCase()}!`, `${trunc(user.name, 16)} called the Trafik!`, 0xd50000, 1800);
           seatGifter();
           this.startTrafik(user);
         } else {
           this.toast(`🌹 ${trunc(user.name, 14)} · ${name}${count > 1 ? ' x' + count : ''}`, '#ff80ab', 34);
           if (CONFIG.trafikBribe && this.trafikActive() && this.terfCount() > 0) this.resolveTrafik(false, false, user, name);
+          if (this.rainT > 0 && !this.umbrellas) this.giveUmbrellas(user);
           seatGifter();
         }
       }
@@ -930,8 +1078,8 @@
     doorWorld() { return { x: BUS_X + DOOR.x * BUS_S, y: BUS_Y + DOOR.y * BUS_S }; }
     terfCount() { return TERF_IDS.reduce((n, id) => n + (this.seatById[id].occupant ? 1 : 0), 0); }
     seatedCount() { return this.seats.reduce((n, s) => n + (s.occupant ? 1 : 0), 0); }
-    fareMult() { return (this.contractT > 0 ? 3 : 1) * (this.turboT > 0 ? 2 : 1 + this.hype / 200); }
-    speedMult() { return (this.turboT > 0 ? 1.8 : 1 + this.hype / 200) * (this.contractT > 0 ? 1.25 : 1); }
+    fareMult() { return (this.contractT > 0 ? 3 : 1) * (this.turboT > 0 ? 2 : 1 + this.hype / 200) }
+    speedMult() { return (this.turboT > 0 ? 1.8 : 1 + this.hype / 200) * (this.contractT > 0 ? 1.25 : 1) * (this.rainT > 0 ? CONFIG.rainSpeed : 1) }
 
     renderSeat(s) {
       const p = s.occupant, show = p && !p.arriving, v = s.view;
@@ -1021,7 +1169,7 @@
       const seat = p.seat, from = this.seatWorld(seat);
       this.vacate(seat);
       this.popup(from, label, '#ff5252', 30);
-      this.flyAvatar(p.user, from, this.queueSlotPos(toBack ? 7 : 0), { via: this.doorWorld(), done: () => this.enqueue({ user: p.user, dest: p.dest }, !toBack) });
+      this.flyAvatar(p.user, from, this.queueSlotPos(toBack ? QUEUE_SLOTS - 1 : 0), { via: this.doorWorld(), done: () => this.enqueue({ user: p.user, dest: p.dest }, !toBack) });
     }
 
     pickVictim() {
@@ -1231,7 +1379,7 @@
       });
     }
 
-    depart() { sfx.horn(); this.popup({ x: BUS_X, y: BUS_Y - BUS_H / 2 * BUS_S - 20 }, 'እንሂድ! Let\'s go!', '#ffffff', 30); }
+    depart() { this.honk(1); this.popup({ x: BUS_X, y: BUS_Y - BUS_H / 2 * BUS_S - 20 }, 'እንሂድ! Let\'s go!', '#ffffff', 30); }
 
     // Redat leans out and pats the air: "slow down, we're pulling over" to the cars behind.
     redatSignal() {
@@ -1457,10 +1605,16 @@
         const tgt = this.trafikTarget();
         rib = terf ? `🚨 TRAFIK ${Math.ceil(this.trafik.t)}s · HIDE THE TERF! ❤️ ${Math.min(this.trafik.likes, tgt)}/${tgt} likes` : `🚨 TRAFIK CHECKPOINT ${Math.ceil(this.trafik.t)}s · no Terf on board 👍`;
         this.escFill.setScale(terf ? Math.min(1, this.trafik.likes / tgt) : 1, 1);
+      } else if (this.pet && this.pet.phase === 'blocking') {
+        const p = this.pet;
+        rib = `🐾 ${p.kind === 'cat' ? 'CAT ድመት' : 'DOG ውሻ'} IN THE ROAD ${Math.ceil(p.t)}s · HONK IT AWAY! ❤️ ${Math.min(p.likes, p.target)}/${p.target} likes`; ribCol = 0x6d4c41;
+        this.escFill.setScale(Math.min(1, p.likes / p.target), 1);
+      } else if (this.rainT > 0) {
+        rib = `🌧️ ክረምት RAIN ${Math.ceil(this.rainT)}s · slow & slippery · ${this.umbrellas ? '☂️ Terf riders are dry' : '🌹 Rose = ☂️ for Terf'}`; ribCol = 0x0277bd;
       } else if (this.contractT > 0 && this.contractUser) {
         rib = `👑 ኮንትራት CONTRACT · ${trunc(this.contractUser.name, 14)} · 3x ⭐ · ${Math.ceil(this.contractT)}s`; ribCol = 0xff8f00;
       }
-      const showEsc = !!(this.trafikActive());
+      const showEsc = !!(this.trafikActive() || (this.pet && this.pet.phase === 'blocking'));
       this.ribbonBg.setVisible(!!rib).setFillStyle(ribCol, 0.92);
       this.ribbonText.setVisible(!!rib).setText(rib || '');
       this.escBg.setVisible(showEsc); this.escFill.setVisible(showEsc);
@@ -1556,17 +1710,178 @@
         case '9': push({ type: 'gift', user: this.simUser(false), gift: 'Rose', diamonds: 1, count: 15, tier: 'small' }); break; // repeat gifters fight for the front seats
         case 'r': this.riderOfRound(); break;
         case '0': this.spawnHazard(); break;
+        case 'w': push({ type: 'gift', user: this.simUser(true), gift: 'Umbrella', diamonds: 50, count: 1, tier: 'medium' }); break;
+        case 'c': push({ type: 'gift', user: this.simUser(true), gift: pick(['Corgi', 'Cat Paws']), diamonds: 299, count: 1, tier: 'medium' }); break;
+        case 'p': push({ type: 'gift', user: this.simUser(true), gift: 'Perfume', diamonds: 20, count: 1, tier: 'medium' }); break;
         case 'm': this.toast(sfx.toggleMute() ? '🔇 Muted' : '🔊 Sound on', '#ffffff', 30); break;
         case 'R': this.resetScores(); break;
       }
     }
 
-    spawnHazard() {
+    spawnHazard(puddle = false) {
       if (this.contractT > 0) return;
-      const bump = Math.random() < 0.5;
+      const bump = !puddle && this.rainT <= 0 && Math.random() < 0.5;
       const h = this.add.image(BUS_X + (bump ? 0 : rand(-100, 100)), -60, bump ? 'sbump' : 'pothole').setDepth(2).setScale(bump ? BUS_S * 1.05 : 1.25);
       h.setData('front', false).setData('rear', false);
+      if (this.rainT > 0 && !bump) this.makePuddle(h);
       this.hazards.push(h);
+    }
+
+    // 🕳️ Pothole storm (gift): a field of potholes right ahead. The first one throws the taxi into a swerve.
+    potholeStorm(user, giftName) {
+      this.banner('🕳️ POTHOLE STORM! ጉድጓድ!', `${trunc(user.name, 16)} wrecked the road · hold on!`, 0x6d4c41, 1800);
+      this.cameras.main.shake(200, 0.004);
+      for (let i = 0; i < CONFIG.potholeStormHoles; i++) {
+        const h = this.add.image(BUS_X + rand(-150, 150), -60 - i * rand(70, 110), 'pothole')
+          .setDepth(2).setScale(rand(0.9, 1.4)).setAngle(rand(-25, 25));
+        h.setData('front', false).setData('rear', false).setData('storm', true).setData('warned', i > 0);
+        if (this.rainT > 0) this.makePuddle(h);
+        this.hazards.push(h);
+      }
+      this.stormArmed = true;
+      this.log(`🕳️ pothole storm by ${user.name} (${giftName})`);
+    }
+
+    // The driver loses it for a moment: the bus fishtails into the oncoming lane and back.
+    startSwerve(scale = 1, quiet = false) {
+      const dir = Math.random() < 0.7 ? -1 : 1; // mostly towards the oncoming lane: scarier
+      this.swerve = { t: 0, dir, scale };
+      if (quiet) { sfx.whoosh(); return; }
+      this.honk(3); sfx.whoosh();
+      this.cameras.main.shake(500, 0.01);
+      this.toast('ውይ! The driver lost it! 😱', '#ff8a65', 34);
+      const riders = this.seats.filter(s => s.occupant && !s.occupant.arriving);
+      Phaser.Utils.Array.Shuffle(riders).slice(0, 4).forEach((s, i) =>
+        this.popup(this.seatWorld(s), pick(['ዋይ!', 'Whoa!', 'ቀስ በል!', 'Slow down!', 'እናቴ!', '😱']), '#ffffff', 26, 0.15 + i * 0.25));
+      for (const wy of [-430, 430]) for (const wx of [-235, 235]) this.fxSmoke.explode(5, BUS_X + wx * BUS_S, BUS_Y + wy * BUS_S);
+    }
+
+    // decaying fishtail: returns sideways offset (px) and yaw (deg)
+    swerveOffset(dt) {
+      const sw = this.swerve;
+      if (!sw) return { x: 0, a: 0 };
+      sw.t += dt;
+      const k = sw.t / CONFIG.swerveSeconds;
+      if (k >= 1) { this.swerve = null; return { x: 0, a: 0 }; }
+      const env = Math.sin(Math.min(1, k * 6) * Math.PI / 2) * (1 - k) * (1 - k); // fast attack, slow settle
+      const w = Math.sin(sw.t * 7.5);
+      return { x: sw.dir * CONFIG.swerveAmp * sw.scale * env * w, a: sw.dir * 9 * sw.scale * env * Math.cos(sw.t * 7.5) };
+    }
+
+    // horn + headlights flashing on and off
+    honk(flashes = 2) {
+      sfx.horn();
+      this.beams.forEach(b => { this.tweens.killTweensOf(b); b.setAlpha(0); this.tweens.add({ targets: b, alpha: 1, duration: 110, yoyo: true, hold: 60, repeat: flashes - 1 }); });
+    }
+
+    // ================================================== Kiremt rain =======
+    // Slower, slippery road; potholes become puddles that soak the Terf riders by the door. A Rose buys umbrellas.
+    startRain(user) {
+      const fresh = this.rainT <= 0;
+      this.rainT = Math.min(CONFIG.rainMax, this.rainT + (fresh ? CONFIG.rainSeconds : CONFIG.rainExtend));
+      if (!fresh) { this.toast(`🌧️ More rain! +${CONFIG.rainExtend}s · ${trunc(user.name, 12)}`, '#81d4fa', 30); return; }
+      this.banner('🌧️ ክረምት! KIREMT RAIN', `${trunc(user.name, 16)} brought the rain · Rose = ☂️ for the Terf riders`, 0x0277bd, 2200);
+      this.cameras.main.flash(250, 255, 255, 255);
+      sfx.noise(1.6, 140, 0.5, 0.15); // thunder
+      this.umbrellas = false;
+      this.tweens.killTweensOf([this.rainFx, this.rainShade]);
+      this.tweens.add({ targets: this.rainFx, alpha: 0.75, duration: 900 });
+      this.tweens.add({ targets: this.rainShade, alpha: 0.22, duration: 900 });
+      this.wipers.forEach((w, i) => { this.tweens.killTweensOf(w); this.tweens.add({ targets: w, angle: -40, duration: 520, yoyo: true, repeat: -1, delay: i * 60, ease: 'Sine.InOut' }); });
+      this.hazards.forEach(h => { if (h.texture.key === 'pothole') this.makePuddle(h); });
+      this.props.forEach(p => { if (p.getData('side') === 'P') p.setTint(0x4fc3f7); });
+      for (let i = 0; i < 3; i++) this.time.delayedCall(2500 + i * 3500, () => { if (this.rainT > 0 && this.stopT <= 0 && !this.trafikActive()) this.spawnHazard(true); });
+      this.log(`🌧️ rain by ${user.name}`);
+    }
+    endRain() {
+      this.rainT = 0; this.umbrellas = false;
+      this.tweens.add({ targets: [this.rainFx, this.rainShade], alpha: 0, duration: 1200 });
+      this.wipers.forEach(w => { this.tweens.killTweensOf(w); this.tweens.add({ targets: w, angle: -176, duration: 400 }); });
+      this.props.forEach(p => { if (p.getData('side') === 'P') p.clearTint(); });
+      this.setUmbrellas(false);
+      this.toast('☀️ The rain stopped · ፀሐይ ወጣች', '#fff59d', 32);
+    }
+    makePuddle(h) { h.setTint(0x4fc3f7).setAlpha(0.85).setData('puddle', true); }
+    setUmbrellas(on) { for (const id of TERF_IDS) this.seatById[id].view.umb.setVisible(on); }
+    giveUmbrellas(user) {
+      this.umbrellas = true; this.setUmbrellas(true);
+      this.toast(`☂️ ${trunc(user.name, 12)} handed out umbrellas to the Terf seats!`, '#81d4fa', 30);
+      for (const id of TERF_IDS) { const s = this.seatById[id]; if (s.occupant) this.popup(this.seatWorld(s), '☂️ dry!', '#b3e5fc', 26); }
+    }
+    puddleSplash() {
+      for (const x of [-235, 235]) this.fxSplash.explode(14, BUS_X + x * BUS_S, BUS_Y - 300 * BUS_S);
+      sfx.noise(0.5, 900, 0.3, 0, 'bandpass', 300);
+      if (!this.swerve) this.startSwerve(0.35, true); // slippery
+      if (this.umbrellas) return;
+      for (const id of TERF_IDS) {
+        const s = this.seatById[id], p = s.occupant;
+        if (!p || p.arriving) continue;
+        p.user.score = Math.max(0, p.user.score - CONFIG.rainSplash);
+        this.popup(this.seatWorld(s), `💦 -${CONFIG.rainSplash}⭐`, '#81d4fa', 26);
+      }
+    }
+
+    // ================================================== Stray cat / dog ==
+    // A stray darts into the road right in front of the taxi: the driver slams on the brakes and the
+    // taxi can't move until chat honks it away. Every petLikesPerHonk likes = a honk + headlight flash.
+    petSpot() { return { x: BUS_X + 70, y: BUS_Y - BUS_H / 2 * BUS_S - 75 }; } // just ahead of the nose, beside the Trafik spot
+    startPet(user, kind) {
+      if (this.pet) {
+        this.pet.t += 15; this.pet.target += 20;
+        this.toast(`🐾 ${trunc(user.name, 12)}: it won't move! +20 likes to shoo`, '#ffcc80', 30);
+        return;
+      }
+      const spot = this.petSpot(), fromLeft = Math.random() < 0.5;
+      const img = this.add.image(fromLeft ? -80 : W + 80, spot.y - 60, kind === 'cat' ? 'pet_cat' : 'pet_dog')
+        .setScale(0.9).setDepth(7.5).setAngle(fromLeft ? 90 : -90); // head first while running across
+      this.pet = { kind, img, user, t: CONFIG.petSeconds, likes: 0, target: CONFIG.petLikes, honks: 0, nextHonk: 0, phase: 'enter', fromLeft };
+      const am = kind === 'cat' ? 'ድመት' : 'ውሻ', en = kind === 'cat' ? 'CAT' : 'DOG';
+      this.banner(`🐾 ${am}! A STRAY ${en} ON THE ROAD!`, `${trunc(user.name, 14)} sent it · ❤️ ${CONFIG.petLikes} likes to honk it away`, 0x8d6e63, 2200);
+      this.tweens.add({ targets: img, x: spot.x, y: spot.y, duration: 650, ease: 'Quad.Out', onComplete: () => this.petBlocks(img) });
+    }
+    // it stops dead in front of the bus: emergency stop
+    petBlocks(img) {
+      const p = this.pet; if (!p || p.img !== img) return;
+      p.phase = 'blocking';
+      img.setAngle(180); // sits facing the taxi
+      this.speed = Math.min(this.speed, 15);
+      sfx.screech(); sfx.horn();
+      this.cameras.main.shake(380, 0.012);
+      for (const x of [-235, 235]) this.fxSmoke.explode(8, BUS_X + x * BUS_S, BUS_Y - 430 * BUS_S);
+      this.seats.forEach(s => { if (s.occupant && !s.occupant.arriving) this.tweens.add({ targets: s.view.c, y: s.y - 16, duration: 120, yoyo: true, ease: 'Quad.Out' }); }); // everyone lurches forward
+      this.popup({ x: img.x, y: img.y - 80 }, p.kind === 'cat' ? 'ምያው! 🐱' : 'ዋው ዋው! 🐶', '#ffe0b2', 32);
+      const d = this.driverWorld();
+      if (!this.trafikActive()) this.say(this.bubD, d.x + 160, d.y - 70, p.kind === 'cat' ? 'ወይኔ! ድመት! Move, cat!' : 'ወይኔ! ውሻ! Move, dog!', 2.4);
+    }
+    petHonk() {
+      const p = this.pet;
+      p.honks++;
+      this.honk(2);
+      this.popup({ x: BUS_X - 120, y: BUS_Y - BUS_H / 2 * BUS_S - 40 }, 'ቢፕ ቢፕ! BEEP! 📯', '#fff59d', 32);
+      if (p.likes >= p.target) return this.petLeave(true);
+      // startled: jumps, then sits back down stubbornly
+      this.tweens.add({ targets: p.img, scale: { from: 0.9, to: 1.2 }, duration: 140, yoyo: true, ease: 'Quad.Out' });
+      this.tweens.add({ targets: p.img, angle: { from: 160, to: 200 }, duration: 90, yoyo: true, repeat: 1, onComplete: () => p.img.setAngle(180) });
+      const cat = p.kind === 'cat';
+      this.popup({ x: p.img.x + rand(-40, 40), y: p.img.y - 80 }, pick(cat ? ['😾 Hiss!', 'ምያው!', '😼 no.', '🐾 …'] : ['ዋው!', '🐶 Woof!', '🐕 ?!', '😛']), '#ffe0b2', 28);
+    }
+    petLeave(shooed) {
+      const p = this.pet; if (!p || p.phase === 'leaving') return;
+      p.phase = 'leaving';
+      if (shooed) {
+        this.banner('🐾 ሂድ! SHOOED AWAY!', 'The honking worked · everyone on board +5 ⭐', 0x2e7d32, 1800);
+        this.seats.forEach(s => { if (s.occupant && !s.occupant.throne) s.occupant.user.score += 5; });
+        sfx.fanfare();
+      } else {
+        this.toast(p.kind === 'cat' ? '😼 The cat got bored and wandered off' : '🐕 The dog got bored and wandered off', '#ffe0b2', 30);
+      }
+      const right = Math.random() < 0.5;
+      this.tweens.killTweensOf(p.img);
+      p.img.setAngle(right ? 90 : -90).setScale(0.9);
+      this.tweens.add({
+        targets: p.img, x: right ? W + 100 : -100, y: p.img.y - 40, duration: shooed ? 700 : 1600, ease: 'Quad.In',
+        onComplete: () => { p.img.destroy(); if (this.pet === p) this.pet = null; this.time.delayedCall(300, () => { if (!this.pet && this.stopT <= 0 && !this.trafikActive()) this.depart(); }); },
+      });
     }
 
     // ================================================== Main loop =========
@@ -1581,11 +1896,25 @@
       else this.hype = Math.max(0, this.hype - CONFIG.hypeDecay * dt);
       if (this.contractT > 0) { this.contractT -= dt; if (this.contractT <= 0) this.endContract(); }
       if (this.terfBlockT > 0) this.terfBlockT -= dt;
+      if (this.rainT > 0) {
+        this.rainT -= dt;
+        this.rainFx.tilePositionY -= 1500 * dt; this.rainFx.tilePositionX += 260 * dt;
+        if ((this.rainHiss = (this.rainHiss || 0) - dt) <= 0) { this.rainHiss = 0.55; sfx.noise(0.7, 4000, 0.05, 0, 'highpass'); }
+        if (this.rainT <= 0) this.endRain();
+      }
+      const pet = this.pet;
+      if (pet && pet.phase === 'blocking') {
+        pet.t -= dt;
+        const due = Math.min(Math.ceil(pet.target / CONFIG.petLikesPerHonk), Math.floor(pet.likes / CONFIG.petLikesPerHonk));
+        if (pet.honks < due && this.t >= pet.nextHonk) { pet.nextHonk = this.t + 0.4; this.petHonk(); }
+        else if (pet.t <= 0) this.petLeave(false);
+      }
 
       // driving + route legs
       let target = CONFIG.baseSpeed * this.speedMult();
       if (this.stopT > 0) { this.stopT -= dt; target = 0; if (this.stopT <= 0) this.depart(); }
-      if (this.trafikActive()) target = this.trafik.phase === 'talk' ? 0 : target * Math.max(0, 1 - (CONFIG.trafikSeconds - this.trafik.t) / CONFIG.trafikApproachSeconds);
+      if (this.pet && this.pet.phase !== 'leaving') target = 0; // a stray is sitting in the road
+      else if (this.trafikActive()) target = this.trafik.phase === 'talk' ? 0 : target * Math.max(0, 1 - (CONFIG.trafikSeconds - this.trafik.t) / CONFIG.trafikApproachSeconds);
       else if (this.hazards.some(h => !h.getData('front') && h.y > 120 && h.y < 560)) target *= 0.55; // driver brakes for the pothole ahead
       this.speed += (target - this.speed) * Math.min(1, dt * (target < this.speed ? 3 : 1.4));
       const dy = this.speed * dt;
@@ -1601,12 +1930,17 @@
       // scenery
       for (const p of this.props) { p.y += dy; if (p.y > H + 160) this.placeProp(p, -160 - rand(0, 500)); }
       T.traffic -= dt;
-      if (T.traffic <= 0 && this.traffic.length < 3) {
+      const last = this.traffic[this.traffic.length - 1];
+      const clear = !last || last.y - last.displayHeight / 2 > 260; // the previous vehicle is fully on screen
+      if (T.traffic <= 0 && clear && !this.officer.visible) {
         T.traffic = rand(...CONFIG.trafficEvery);
-        const k = pick(['lada', 'lada', 'bajaj', 'truck']);
-        this.traffic.push(this.add.image(rand(170, 220), -200, k).setAngle(180).setDepth(3));
+        const k = pick(['lada', 'lada', 'lada', 'carW', 'carR', 'bajaj', 'truck', 'bus']);
+        const c = this.add.image(0, 0, k).setAngle(180).setDepth(3);
+        if (k === 'bus') c.setScale(BUS_S); // another minibus taxi, same size as ours
+        c.setPosition(ONCOMING_X - (k === 'truck' ? 8 : 0) + rand(-12, 12), -c.displayHeight / 2 - 20);
+        this.traffic.push(c);
       }
-      this.traffic = this.traffic.filter(c => { c.y += dy + 200 * dt; if (c.y > H + 220) { c.destroy(); return false; } return true; });
+      this.traffic = this.traffic.filter(c => { c.y += dy + 220 * dt; if (c.y - c.displayHeight / 2 > H + 40) { c.destroy(); return false; } return true; });
 
       // hazards → bumps (front axle then rear axle)
       T.hazard -= dt;
@@ -1614,8 +1948,12 @@
       const fy = BUS_Y - (BUS_H / 2 - 240) * BUS_S, ry = BUS_Y + (BUS_H / 2 - 240) * BUS_S;
       this.hazards = this.hazards.filter(h => {
         h.y += dy;
-        if (!h.getData('warned') && h.y > 240) { h.setData('warned', true); this.toast(h.texture.key === 'sbump' ? '⚠ ጉብታ! Speed bump ahead!' : '⚠ ጉድጓድ! Pothole ahead!', '#ffd54f', 30); }
-        if (!h.getData('front') && h.y >= fy) { h.setData('front', true); this.roadBump(1); }
+        if (!h.getData('warned') && h.y > 240) { h.setData('warned', true); this.toast(h.texture.key === 'sbump' ? '⚠ ጉብታ! Speed bump ahead!' : h.getData('storm') ? '⚠⚠ ጉድጓድ! POTHOLES EVERYWHERE!' : h.getData('puddle') ? '⚠ ኩሬ! Puddle ahead!' : '⚠ ጉድጓድ! Pothole ahead!', '#ffd54f', 30); }
+        if (!h.getData('front') && h.y >= fy) {
+          h.setData('front', true); this.roadBump(1);
+          if (h.getData('storm') && this.stormArmed) { this.stormArmed = false; this.startSwerve(); }
+          if (h.getData('puddle')) this.puddleSplash();
+        }
         if (!h.getData('rear') && h.y >= ry) { h.setData('rear', true); this.roadBump(0.6); }
         if (h.y > H + 100) { h.destroy(); return false; }
         return true;
@@ -1681,9 +2019,10 @@
       // Redat's arm sticks out of the sliding door
       if (this.redatArm.visible) { const d = this.doorWorld(); this.redatArm.setPosition(d.x + 22 + (this.bus.x - BUS_X), d.y + 16 + this.bounce.y); }
       // bus motion
-      const sway = Math.sin(this.t * 1.7) * 2.5 * Math.min(1.5, this.speed / CONFIG.baseSpeed);
-      this.bus.setPosition(BUS_X + sway, BUS_Y + this.bounce.y);
-      this.busShadow.setPosition(BUS_X + 14 + sway, BUS_Y + 18);
+      const sv = this.swerveOffset(dt);
+      const sway = Math.sin(this.t * 1.7) * 2.5 * Math.min(1.5, this.speed / CONFIG.baseSpeed) + sv.x;
+      this.bus.setPosition(BUS_X + sway, BUS_Y + this.bounce.y).setAngle(sv.a);
+      this.busShadow.setPosition(BUS_X + 14 + sway, BUS_Y + 18).setAngle(sv.a);
       this.exhaust.frequency = this.turboT > 0 ? 50 : this.stopT > 0 ? 260 : 140;
       this.ticker.x -= 55 * dt; if (this.ticker.x < -this.ticker.width) this.ticker.x = W;
       for (let i = 0; i < this.qSlots.length; i++) if (this.qSlots[i].c.visible) this.qSlots[i].wave.setAngle(Math.sin(this.t * 9 + i) * 28);
